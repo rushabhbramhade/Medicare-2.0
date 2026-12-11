@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #17324d;
+  --color-teal: #137c74;
+  --color-teal-dark: #0f5f59;
+  --color-teal-soft: #e3f1ef;
+  --color-page: #f5f8fa;
+  --color-surface: #ffffff;
+  --color-border: #dce6ec;
+  --color-body: #203040;
+  --color-muted: #607080;
+  --color-success: #26734d;
+  --color-success-bg: #e7f4ec;
+  --color-warning: #8a5a12;
+  --color-warning-bg: #fff4de;
+  --color-error: #a33a3a;
+  --color-error-bg: #fbeaea;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-page);
+  color: var(--color-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+/* Leaflet sizing */
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+  background: #e9eef2;
+  z-index: 0;
+}
+
+/* Thin scrollbars for chat and lists */
+.scroll-slim::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: #c7d3dc;
+  border-radius: 9999px;
+}
