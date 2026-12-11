@@ -1,0 +1,26 @@
+{
+  "name": "medicare-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Medicare AI - patient healthcare web application (Next.js + NestJS + FastAPI + Supabase + Gemini)",
+  "workspaces": [
+    "apps/web",
+    "apps/api"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm --workspace apps/api run start:dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "start": "concurrently -n api,web -c blue,green \"npm:start:api\" \"npm:start:web\"",
+    "start:api": "npm --workspace apps/api run start:prod",
+    "start:web": "npm --workspace apps/web run start",
+    "typecheck": "npm --workspace apps/api run build && npm --workspace apps/web run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
