@@ -181,6 +181,6 @@ export class MedicineController {
 
   @Get('pharmacies')
   pharmacies(@Query() query: PharmacyQueryDto) {
-    return this.medicine.pharmacies(query.lat, query.lng);
+    return this.medicine.pharmacies(query.lat, query.lng, query.city);
   }
 }

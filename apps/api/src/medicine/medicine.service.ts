@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../common/audit.service';
 import { GoogleMapsService } from '../common/google-maps.service';
+import { OpenStreetMapService } from '../common/openstreetmap.service';
 import { JsonStoreService } from '../common/json-store.service';
 import { SupabaseService } from '../common/supabase.service';
 import { AuthenticatedUser } from '../common/types';
@@ -115,6 +116,7 @@ export class MedicineService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly google: GoogleMapsService,
+    private readonly osm: OpenStreetMapService,
     private readonly sources: MedicineSourceRegistry,
   ) {}
 
@@ -156,20 +158,70 @@ export class MedicineService {
     return this.sources.priceReference();
   }
 
-  async pharmacies(latitude?: number, longitude?: number) {
-    if (latitude == null || longitude == null) {
+  async pharmacies(latitude?: number, longitude?: number, city?: string) {
+    const cleanCity = city?.trim() || '';
+    let lat = latitude;
+    let lng = longitude;
+    let locationLabel = '';
+    if ((lat == null || lng == null) && cleanCity) {
+      const geocoded = await this.osm.geocode(cleanCity);
+      if (!geocoded) {
+        return {
+          available: false,
+          source: 'openstreetmap',
+          items: [],
+          pharmacies: [],
+          message: `We could not find "${cleanCity}". Try a city, area or PIN code.`,
+          mapsUrl: `https://www.google.com/maps/search/pharmacy+in+${encodeURIComponent(cleanCity)}`,
+        };
+      }
+      lat = geocoded.latitude;
+      lng = geocoded.longitude;
+      locationLabel = geocoded.label;
+    }
+    if (lat == null || lng == null) {
       return {
         available: false,
+        source: 'openstreetmap',
         items: [],
-        message: 'Share a location to search for nearby pharmacies, or open the official map search.',
+        pharmacies: [],
+        message: 'Enter a city or area to search for pharmacies. You can also open Google Maps directly.',
+        mapsUrl: 'https://www.google.com/maps/search/pharmacy',
       };
     }
-    const result = await this.google.nearbyPharmacies(latitude, longitude, 4000);
+
+    const mapsUrl = cleanCity
+      ? `https://www.google.com/maps/search/pharmacy+in+${encodeURIComponent(cleanCity)}`
+      : `https://www.google.com/maps/search/pharmacy/@${lat},${lng},14z`;
+    const disclaimer =
+      'Pharmacy results are location data only. A map listing does not confirm stock, price, current opening status or availability. Call the pharmacy before travelling.';
+
+    const googleResult = await this.google.nearbyPharmacies(lat, lng, 4000);
+    const googlePharmacies = (googleResult.pharmacies ?? []).filter(
+      (pharmacy) =>
+        !/pet clinic|veterinary|animal hospital/i.test(pharmacy.name) &&
+        !pharmacy.types?.includes('veterinary_care'),
+    );
+    if (googleResult.available && googlePharmacies.length > 0) {
+      return {
+        ...googleResult,
+        pharmacies: googlePharmacies,
+        items: googlePharmacies,
+        locationLabel: locationLabel || undefined,
+        mapsUrl,
+        disclaimer,
+      };
+    }
+
+    const osmResult = cleanCity
+      ? await this.osm.searchPharmacies(cleanCity, { latitude: lat, longitude: lng })
+      : await this.osm.nearbyPharmacies(lat, lng, 4000);
     return {
-      ...result,
-      mapsUrl: `https://www.google.com/maps/search/pharmacy/@${latitude},${longitude},14z`,
-      disclaimer:
-        'Pharmacy results are location data only. A map listing does not confirm stock, price, current opening status or availability. Call the pharmacy before travelling.',
+      ...osmResult,
+      items: osmResult.pharmacies,
+      locationLabel: locationLabel || undefined,
+      mapsUrl,
+      disclaimer,
     };
   }
 

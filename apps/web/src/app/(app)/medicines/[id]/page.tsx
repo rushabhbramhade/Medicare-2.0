@@ -62,6 +62,7 @@ export default function MedicineDetailPage() {
   if (error || !data) return <Alert variant="error" title="Medicine unavailable">{error || 'Record not found.'}</Alert>;
 
   const medicine = data.medicine;
+  const isWebProduct = medicine.source.type === 'web_product';
 
   return (
     <div className="space-y-6">
@@ -71,7 +72,7 @@ export default function MedicineDetailPage() {
 
       <PageHeader
         title={medicine.displayName}
-        description={`${medicine.genericName}${medicine.dosageForm ? ` · ${medicine.dosageForm}` : ''}${medicine.route ? ` · ${medicine.route}` : ''}`}
+        description={isWebProduct ? `${medicine.product?.pack || 'Live retail listing'}${medicine.manufacturer ? ` · ${medicine.manufacturer}` : ''}` : `${medicine.genericName}${medicine.dosageForm ? ` · ${medicine.dosageForm}` : ''}${medicine.route ? ` · ${medicine.route}` : ''}`}
         actions={
           <Link href={`/medicines/compare?ids=${encodeURIComponent(medicine.id)}`} className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
             <Scale className="h-4 w-4" /> Compare
@@ -84,14 +85,22 @@ export default function MedicineDetailPage() {
           <Card className="p-5">
             <h2 className="text-base font-semibold text-navy">Product identity</h2>
             <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Generic name</dt><dd className="mt-0.5 text-body">{medicine.genericName}</dd></div>
+              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Generic name</dt><dd className="mt-0.5 text-body">{medicine.genericName || (isWebProduct ? 'See product label' : 'Not provided')}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Brand</dt><dd className="mt-0.5 text-body">{medicine.brandName || 'Not provided'}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Dosage form</dt><dd className="mt-0.5 text-body">{medicine.dosageForm}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Route</dt><dd className="mt-0.5 text-body">{medicine.route}</dd></div>
-              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Active ingredients</dt><dd className="mt-0.5 text-body">{medicine.ingredients.map((item) => `${item.name} ${item.strength}`).join(', ')}</dd></div>
-              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Prescription</dt><dd className="mt-0.5 text-body">{medicine.prescriptionOnly === null ? 'Not provided by this source' : medicine.prescriptionOnly ? 'Prescription only' : 'Over the counter (verify locally)'}</dd></div>
+              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Active ingredients</dt><dd className="mt-0.5 text-body">{medicine.ingredients.length ? medicine.ingredients.map((item) => `${item.name} ${item.strength}`).join(', ') : isWebProduct ? 'See product label' : 'Not provided'}</dd></div>
+              <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Prescription</dt><dd className="mt-0.5 text-body">{medicine.prescriptionOnly === null ? (isWebProduct ? 'Check the product label' : 'Not provided by this source') : medicine.prescriptionOnly ? 'Prescription only' : 'Over the counter (verify locally)'}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Manufacturer</dt><dd className="mt-0.5 text-body">{medicine.manufacturer || 'Not provided'}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Region</dt><dd className="mt-0.5 text-body">{medicine.source.region}</dd></div>
+              {isWebProduct ? (
+                <>
+                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Retailer</dt><dd className="mt-0.5 text-body">{medicine.product?.retailer || medicine.source.name}</dd></div>
+                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Pack size</dt><dd className="mt-0.5 text-body">{medicine.product?.pack || 'See product page'}</dd></div>
+                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">Listed price</dt><dd className="mt-0.5 text-body">{medicine.product?.price || 'See product page'}</dd></div>
+                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-muted">MRP</dt><dd className="mt-0.5 text-body">{medicine.product?.mrp || 'Not provided'}</dd></div>
+                </>
+              ) : null}
             </dl>
           </Card>
 
@@ -128,6 +137,9 @@ export default function MedicineDetailPage() {
         <div className="space-y-4">
           <Card className="p-5">
             <h2 className="text-base font-semibold text-navy">Source</h2>
+            {isWebProduct && medicine.product?.imageUrl ? (
+              <img src={medicine.product.imageUrl} alt="" className="mt-3 h-24 w-24 rounded-lg border border-border bg-white object-contain p-2" />
+            ) : null}
             <p className="mt-2 text-sm font-medium text-body">{medicine.source.name}</p>
             <p className="mt-1 text-xs text-muted">Region: {medicine.source.region}</p>
             <p className="mt-1 text-xs text-muted">Source updated: {medicine.sourceUpdatedAt ? new Date(medicine.sourceUpdatedAt).toLocaleString() : 'Not provided'}</p>
@@ -135,13 +147,15 @@ export default function MedicineDetailPage() {
             <p className="mt-1 text-xs text-muted">Retrieval state: {medicine.cacheStatus === 'cached' ? 'Cached' : 'Live'}</p>
             {medicine.sourceRecordUrl || medicine.source.url ? (
               <a href={medicine.sourceRecordUrl || medicine.source.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-teal">
-                Open official source record
+                {isWebProduct ? 'Open product page' : 'Open official source record'}
               </a>
             ) : null}
             <div className={`mt-3 rounded-lg p-3 text-xs ${medicine.source.region === 'US' ? 'bg-warning-bg text-warning' : 'bg-page text-body'}`}>
-              {medicine.source.region === 'US'
-                ? 'US reference or label data. It does not establish Indian approval, Indian market availability, price, or Indian prescribing guidance.'
-                : 'Reference information only. Confirm the medicine and any instructions with a licensed clinician or pharmacist.'}
+              {isWebProduct
+                ? 'Live retail listing. Price, pack size, stock and availability can change. Confirm composition and dose with a pharmacist.'
+                : medicine.source.region === 'US'
+                  ? 'US reference or label data. It does not establish Indian approval, Indian market availability, price, or Indian prescribing guidance.'
+                  : 'Reference information only. Confirm the medicine and any instructions with a licensed clinician or pharmacist.'}
             </div>
           </Card>
 

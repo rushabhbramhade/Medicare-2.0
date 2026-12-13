@@ -1,4 +1,4 @@
-export type MedicineSourceId = 'rxnorm' | 'openfda' | 'dailymed' | 'nppa';
+export type MedicineSourceId = 'rxnorm' | 'openfda' | 'dailymed' | 'nppa' | 'web';
 export type SourceRegion = 'US' | 'IN';
 export type SourceStatus =
   | 'ok'
@@ -19,12 +19,20 @@ export interface MedicineSourceInfo {
   url: string;
   region: SourceRegion;
   lastUpdated: string | null;
-  type: 'official';
+  type: 'official' | 'web_product';
 }
 
 export interface LabelSection {
   title: string;
   text: string;
+}
+
+export interface MedicineProductInfo {
+  retailer: string;
+  pack: string;
+  price: string;
+  mrp: string;
+  imageUrl: string;
 }
 
 export interface NormalizedMedicine {
@@ -47,6 +55,7 @@ export interface NormalizedMedicine {
   storage: string;
   prescriptionOnly: boolean | null;
   labelSections: LabelSection[];
+  product?: MedicineProductInfo;
   sourceRecordUrl: string;
   region: SourceRegion;
   retrievedAt: string;
@@ -79,6 +88,7 @@ export interface MedicineDataProvider {
   readonly region: SourceRegion;
   readonly displayName: string;
   readonly termsUrl: string;
+  readonly note?: string;
   search(query: MedicineSearchQuery): Promise<ProviderSearchResult>;
   getDetails(sourceRecordId: string): Promise<NormalizedMedicine | null>;
 }

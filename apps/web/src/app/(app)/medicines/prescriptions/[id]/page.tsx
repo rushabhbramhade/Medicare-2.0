@@ -43,7 +43,7 @@ export default function PrescriptionDetailPage() {
         }
       />
 
-      <Alert variant="warning" title="Human confirmation required">
+      <Alert variant="info" title="Review before saving">
         OCR can misread names, strengths, and instructions. Nothing is saved until you select and explicitly review each medicine.
       </Alert>
 

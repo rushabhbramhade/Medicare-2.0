@@ -12,6 +12,7 @@ import { SourceCache } from './source-cache';
 import { RxNormAdapter } from './rxnorm.adapter';
 import { OpenFdaAdapter } from './openfda.adapter';
 import { DailyMedAdapter } from './dailymed.adapter';
+import { WebProductsAdapter } from './web-products.adapter';
 
 export const NPPA_URL = 'https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine';
 export const NPPA_TERMS_URL = 'https://www.nppa.gov.in/';
@@ -34,7 +35,12 @@ export class MedicineSourceRegistry {
   private readonly providers: MedicineDataProvider[];
 
   constructor(private readonly config: ConfigService) {
-    this.providers = [new RxNormAdapter(this.cache), new OpenFdaAdapter(this.cache), new DailyMedAdapter(this.cache)];
+    this.providers = [
+      new WebProductsAdapter(this.cache),
+      new RxNormAdapter(this.cache),
+      new OpenFdaAdapter(this.cache),
+      new DailyMedAdapter(this.cache),
+    ];
   }
 
   async search(query: MedicineSearchQuery) {
@@ -61,7 +67,8 @@ export class MedicineSourceRegistry {
     const settled = await Promise.all(
       this.providers.map(async (provider) => {
         try {
-          return await provider.search({ ...query, q, limit: Math.min(10, query.limit || 10) });
+          const providerLimit = provider.id === 'web' ? Math.min(12, query.limit || 12) : Math.min(8, query.limit || 8);
+          return await provider.search({ ...query, q, limit: providerLimit });
         } catch (error) {
           this.logger.warn(`${provider.id} search failed: ${(error as Error).message}`);
           return this.providerFailure(provider, error);
@@ -114,14 +121,14 @@ export class MedicineSourceRegistry {
         requestedRegion: query.region || 'IN',
         complete: false,
         message:
-          'Connected public reference sources are US-oriented and do not represent a complete Indian marketed-medicine catalogue. Results are reference information, not proof of Indian approval or availability.',
+          'Live web product search returns retail listings from PharmEasy. RxNorm, openFDA and DailyMed add US reference data. A retail listing does not prove composition, Indian approval, stock, price or suitability. Confirm with a pharmacist.',
       },
       retrievedAt,
       total,
       page: 1,
       hasMore: false,
       sourceNotice:
-        'Live search across connected public medicine reference sources, with India-specific coverage limitations and an official NPPA price checker.',
+        'Live web product search plus public reference databases. Product links open the retailer page. Verify every product with a pharmacist.',
     };
   }
 
@@ -183,7 +190,7 @@ export class MedicineSourceRegistry {
           configured: true,
           url: provider.termsUrl,
           termsUrl: provider.termsUrl,
-          note: 'Public documented REST API. Queried server-side with timeout, cache and rate limiting.',
+          note: provider.note || 'Public documented REST API. Queried server-side with timeout, cache and rate limiting.',
         })),
         {
           id: 'nppa',

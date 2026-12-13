@@ -326,7 +326,7 @@ export interface MedicineSource {
   url: string;
   region: 'US' | 'IN';
   lastUpdated: string | null;
-  type: 'official';
+  type: 'official' | 'web_product';
 }
 
 export interface MedicineLabelSection {
@@ -347,6 +347,14 @@ export interface MedicineSourceHealth {
   url?: string;
   termsUrl?: string;
   note?: string;
+}
+
+export interface MedicineProductInfo {
+  retailer: string;
+  pack: string;
+  price: string;
+  mrp: string;
+  imageUrl: string;
 }
 
 export interface MedicineRecord {
@@ -374,6 +382,7 @@ export interface MedicineRecord {
   cacheStatus?: 'live' | 'cached';
   labelSections?: MedicineLabelSection[];
   sourceRecordUrl?: string;
+  product?: MedicineProductInfo;
 }
 
 export interface MedicineSearchResponse {

@@ -75,11 +75,6 @@ export default function PrescriptionScannerPage() {
         }
       />
 
-      <Alert variant="warning" title="Human confirmation required">
-        OCR can misread names, strengths, and instructions. Review every field against the original prescription. This
-        tool does not prescribe, dose, or replace a pharmacist.
-      </Alert>
-
       {error ? <Alert variant="error" title="Scan issue">{error}</Alert> : null}
       {notice ? <Alert variant="success">{notice}</Alert> : null}
 
@@ -103,6 +98,10 @@ export default function PrescriptionScannerPage() {
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
           <span>I have permission to upload this prescription and understand that extracted text may be sent to the configured AI service for OCR processing.</span>
         </label>
+        <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal" />
+          <span>OCR can misread names, strengths, and instructions. Review every field against the original prescription before saving. This tool does not prescribe, dose, or replace a pharmacist.</span>
+        </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button onClick={startScan} loading={busy} disabled={!file || !consent || stage === 'confirmed'}>
             <ScanLine className="h-4 w-4" />
