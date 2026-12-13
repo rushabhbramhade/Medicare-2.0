@@ -157,6 +157,7 @@ export interface SymptomIntakeResponse {
   followUpQuestions: SymptomFollowUp[];
   summary: string;
   nextSteps: string[];
+  nextStepsSource: 'ai' | 'rules';
   disclaimer: string;
   language: Language;
   requestId: string;
@@ -638,44 +639,6 @@ export interface SpecialtyRecommendationResponse {
   model: string | null;
 }
 
-export interface Appointment {
-  id: string;
-  publicId: string;
-  patientId: string;
-  patientName: string;
-  patientEmail: string;
-  patientPhone: string;
-  doctorId: string;
-  doctorName: string;
-  clinicId: string;
-  clinicName: string;
-  availabilityId: string;
-  startAt: string;
-  endAt: string;
-  consultationType: 'in_person' | 'video';
-  patientNote: string;
-  status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
-  createdAt: string;
-  updatedAt: string;
-  decisionAt: string | null;
-  decisionBy: string | null;
-  decisionReason: string | null;
-  cancelledAt: string | null;
-  cancelReason: string | null;
-  notificationStatus: string;
-}
-
-export interface AppointmentListResponse {
-  items: Appointment[];
-  disclaimer?: string;
-}
-
-export interface AppointmentCreateResponse {
-  appointment: Appointment;
-  message: string;
-  emailStatus: string;
-  idempotent?: boolean;
-}
 
 export interface AdminDoctor extends DoctorSummary {
   registrationNumberMasked: string | null;

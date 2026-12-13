@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarClock, FolderLock, Pill, ShieldCheck, Siren, Sparkles, Stethoscope, UserRound } from 'lucide-react';
+import { Building2, FolderLock, Pill, ShieldCheck, Siren, Sparkles, Stethoscope, UserRound } from 'lucide-react';
 import { ModuleCard } from '@/components/module-card';
 import { Card } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api';
@@ -53,15 +53,8 @@ export default function DashboardPage() {
           href="/doctors"
           icon={<Stethoscope className="h-5 w-5" aria-hidden="true" />}
           title="Doctor Intelligence"
-          description="Find participating providers, get a specialty suggestion, and request appointments."
+          description="Find participating providers and get a specialty suggestion."
           cta="Find doctors"
-        />
-        <ModuleCard
-          href="/appointments"
-          icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
-          title="Appointments"
-          description="Track pending, confirmed, and cancelled appointment requests in one place."
-          cta="View appointments"
         />
         <ModuleCard
           href="/hospitals"

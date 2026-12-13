@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Building2,
-  CalendarClock,
   ChevronDown,
   FolderLock,
   LayoutDashboard,
@@ -31,7 +30,6 @@ const NAV = [
   { href: '/hospitals', label: 'Hospital Intelligence', icon: Building2 },
   { href: '/medicines', label: 'Medicine Intelligence', icon: Pill },
   { href: '/doctors', label: 'Doctor Intelligence', icon: Stethoscope },
-  { href: '/appointments', label: 'Appointments', icon: CalendarClock },
   { href: '/vault', label: 'Medical Vault', icon: FolderLock },
   { href: '/icare', label: 'iCare AI', icon: Sparkles },
   { href: '/profile', label: 'Profile', icon: User },

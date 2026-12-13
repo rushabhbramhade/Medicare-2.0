@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   BadgeCheck,
-  CalendarClock,
   Clock,
   Database,
   ExternalLink,
@@ -138,11 +137,6 @@ export default function DoctorsPage() {
       <PageHeader
         title="Find the right doctor"
         description="Search Medicare participating providers by name, specialty, language, system of medicine or city. Public Google Maps listings are shown separately and are never presented as verified providers."
-        actions={
-          <Link href="/appointments" className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
-            <CalendarClock className="h-4 w-4" /> My appointments
-          </Link>
-        }
       />
 
       <Card className="p-5">
@@ -210,7 +204,7 @@ export default function DoctorsPage() {
               <h2 className="text-base font-semibold text-navy">Doctors and clinics from Google Maps</h2>
               <p className="mt-1 text-sm text-muted">
                 Public listings for &ldquo;{places.query}&rdquo;. These are not Medicare participating providers,
-                their credentials are not verified here, and they cannot be booked in the app.
+                their credentials are not verified here, and they are not booked through this app.
               </p>
             </div>
             <span className="rounded-full bg-page px-2.5 py-1 text-[11px] font-semibold text-muted">

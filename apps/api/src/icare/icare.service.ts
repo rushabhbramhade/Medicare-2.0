@@ -126,7 +126,7 @@ export class IcareService {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20_000);
+    const timer = setTimeout(() => controller.abort(), 30_000);
     try {
       const res = await fetch(`${this.baseUrl}/icare/symptom-intake`, {
         method: 'POST',

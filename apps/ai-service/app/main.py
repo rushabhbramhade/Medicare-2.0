@@ -25,13 +25,19 @@ from .extraction import ExtractionError, extract_document, language_to_tesseract
 from .gemini_client import GeminiClient, GeminiError
 from .models import AttachmentInfo, ChatRequest, ChatResponse, HealthResponse
 from .prescription import PrescriptionExtractionResponse, extract_prescription
-from .prompts import SAFETY_NOTICE, build_attachment_system_prompt, build_system_prompt
-from .symptom_intake import run_symptom_intake
+from .prompts import (
+    SAFETY_NOTICE,
+    build_attachment_system_prompt,
+    build_symptom_next_steps_prompt,
+    build_system_prompt,
+)
+from .symptom_intake import parse_next_steps, run_symptom_intake
 from .symptom_models import SymptomIntakeRequest, SymptomIntakeResponse
 from .vault_analysis import DISCLAIMER, analyze_document
 from .vault_models import AnalyzerStatus, ExtractionNotes, VaultAnalysisResult
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("icare")
 
 settings = get_settings()
@@ -330,6 +336,31 @@ async def chat_with_attachments(
     )
 
 
+async def _generate_symptom_next_steps(
+    result: SymptomIntakeResponse,
+) -> tuple[list[str], str]:
+    system_prompt = build_symptom_next_steps_prompt(result.language)
+    symptoms = ", ".join(symptom.wording for symptom in result.reportedSymptoms)
+    message = (
+        "A patient completed this symptom check.\n\n"
+        "<symptom_check>\n"
+        f"{result.summary}\n\n"
+        f"Reported symptoms: {symptoms or 'not specified'}\n"
+        "</symptom_check>\n\n"
+        "Write 3 to 5 practical next steps for this patient. "
+        "Return only bullet points, each on its own line starting with \"- \"."
+    )
+    text, model = await client.generate(
+        system_prompt=system_prompt,
+        history=[],
+        message=message,
+    )
+    steps = parse_next_steps(text)
+    if len(steps) < 2:
+        raise GeminiError("The AI provider did not return usable next steps.")
+    return steps, model
+
+
 @app.post(
     "/icare/symptom-intake",
     response_model=SymptomIntakeResponse,
@@ -337,9 +368,22 @@ async def chat_with_attachments(
 )
 async def symptom_intake(payload: SymptomIntakeRequest) -> SymptomIntakeResponse:
     try:
-        return run_symptom_intake(
+        result = run_symptom_intake(
             payload.message, payload.language, payload.askedQuestions
         )
+        if not result.emergency and not result.followUpQuestions:
+            try:
+                steps, model = await _generate_symptom_next_steps(result)
+                result.nextSteps = steps
+                result.nextStepsSource = "ai"
+                logger.info(
+                    "symptom next steps generated model=%s lang=%s",
+                    model,
+                    result.language,
+                )
+            except Exception as exc:
+                logger.warning("symptom next steps fell back to rules: %s", exc)
+        return result
     except Exception as exc:  # pragma: no cover - defensive
         logger.exception("symptom intake failed")
         raise HTTPException(

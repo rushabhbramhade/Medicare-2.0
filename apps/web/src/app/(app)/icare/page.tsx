@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { MarkdownText } from '@/components/markdown-text';
 import { PageHeader } from '@/components/page-header';
-import { SymptomIntakePanel } from '@/components/symptom-intake';
+import { SymptomIntakePanel, type SymptomChatSeed } from '@/components/symptom-intake';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -93,6 +93,7 @@ export default function IcarePage() {
   const [listening, setListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState('');
   const [intakeOpen, setIntakeOpen] = useState(false);
+  const seededSymptomRef = useRef('');
 
   useEffect(() => {
     apiFetch<{ available: boolean }>('/icare/status')
@@ -154,6 +155,36 @@ export default function IcarePage() {
     } finally {
       setSending(false);
     }
+  }
+
+  function seedSymptomChat(seed: SymptomChatSeed) {
+    const key = seed.summary.trim();
+    if (!key || seededSymptomRef.current === key) return;
+    seededSymptomRef.current = key;
+    const userContent = `I completed a symptom check.\n\n${seed.summary}`;
+    const assistantContent = [
+      '**Symptom check summary**',
+      '',
+      seed.summary,
+      '',
+      '**What you can do next**',
+      '',
+      ...seed.nextSteps.map((step) => `- ${step}`),
+      '',
+      'You can ask me a follow-up question about these symptoms.',
+    ].join('\n');
+    setMessages((prev) => [
+      ...prev,
+      { id: newId(), role: 'user', content: userContent },
+      { id: newId(), role: 'assistant', content: assistantContent },
+    ]);
+    setError('');
+    setRetry(null);
+  }
+
+  function focusChat() {
+    document.getElementById('icare-chat')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => document.getElementById('message')?.focus(), 250);
   }
 
   function pickAttachment(candidate: File | null | undefined) {
@@ -318,10 +349,15 @@ export default function IcarePage() {
       />
 
       {intakeOpen ? (
-        <SymptomIntakePanel language={language} onClose={() => setIntakeOpen(false)} />
+        <SymptomIntakePanel
+          language={language}
+          onClose={() => setIntakeOpen(false)}
+          onSeedChat={seedSymptomChat}
+          onOpenChat={focusChat}
+        />
       ) : null}
 
-      <Card className="flex h-[calc(100vh-16rem)] min-h-[520px] flex-col overflow-hidden">
+      <Card id="icare-chat" className="flex h-[calc(100vh-16rem)] min-h-[520px] flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-soft text-teal">

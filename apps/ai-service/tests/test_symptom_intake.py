@@ -1,4 +1,4 @@
-from app.symptom_intake import run_symptom_intake
+from app.symptom_intake import parse_next_steps, run_symptom_intake
 
 
 def test_normal_complete_report():
@@ -81,3 +81,28 @@ def test_summary_includes_guided_answers():
 def test_marathi_symptom_label_is_detected():
     result = run_symptom_intake("ताप आणि खोकला", "mr", [])
     assert any("ताप" in symptom.wording for symptom in result.reportedSymptoms)
+
+
+def test_parse_ai_next_steps_accepts_bullets():
+    steps = parse_next_steps(
+        "- Rest and drink fluids.\n- Monitor your temperature twice a day.\n"
+        "- Contact a clinician if the fever lasts more than three days."
+    )
+    assert len(steps) == 3
+    assert steps[0] == "Rest and drink fluids"
+    assert "Monitor your temperature" in steps[1]
+
+
+def test_parse_ai_next_steps_accepts_numbered_list():
+    steps = parse_next_steps("1. Rest.\n2. Drink fluids.\n3. Seek urgent care for red-flag symptoms.")
+    assert len(steps) == 3
+    assert steps[2] == "Seek urgent care for red-flag symptoms"
+
+
+def test_parse_ai_next_steps_rejects_prose():
+    assert parse_next_steps("You should probably rest and see how you feel tomorrow.") == []
+
+
+def test_rules_next_steps_are_marked_as_rules():
+    result = run_symptom_intake("I have a mild cough.", "en", [])
+    assert result.nextStepsSource == "rules"

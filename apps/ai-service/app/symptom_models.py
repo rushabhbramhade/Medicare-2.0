@@ -46,6 +46,7 @@ class SymptomIntakeResponse(BaseModel):
     followUpQuestions: list[FollowUpQuestion]
     summary: str
     nextSteps: list[str]
+    nextStepsSource: Literal["ai", "rules"] = "rules"
     disclaimer: str
     language: Language
     requestId: str

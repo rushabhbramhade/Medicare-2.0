@@ -515,6 +515,32 @@ def _follow_up_questions(
     return questions
 
 
+def parse_next_steps(text: str) -> list[str]:
+    """Parse AI bullet points, with a plain-line fallback for providers that omit bullets."""
+    bullet_steps: list[str] = []
+    plain_lines: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = re.match(r"^\s*(?:[-*•]|\d+[.)])\s+(.*)$", line)
+        if match:
+            bullet_steps.append(match.group(1).strip())
+        else:
+            plain_lines.append(stripped)
+
+    steps = bullet_steps if bullet_steps else plain_lines
+    cleaned: list[str] = []
+    for step in steps:
+        value = step.strip().rstrip(".")
+        if len(value) < 3 or len(value) > 400:
+            continue
+        cleaned.append(value)
+        if len(cleaned) >= 5:
+            break
+    return cleaned if len(cleaned) >= 2 else []
+
+
 _DETAIL_LABELS = (
     "When it started",
     "How long it has lasted",

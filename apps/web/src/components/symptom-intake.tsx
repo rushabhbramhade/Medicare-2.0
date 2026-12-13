@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   CircleHelp,
+  MessageCircle,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -73,6 +74,8 @@ interface Copy {
   summary: string;
   summaryHelp: string;
   nextSteps: string;
+  aiGenerated: string;
+  chatCta: string;
   answers: string;
   disclaimer: string;
   newCheck: string;
@@ -202,6 +205,8 @@ const COPY: Record<Language, Copy> = {
     summary: 'Editable summary',
     summaryHelp: 'Edit this before sharing it with a clinician. It is not sent automatically.',
     nextSteps: 'What you can do next',
+    aiGenerated: 'AI-generated',
+    chatCta: 'Ask a follow-up in chat',
     answers: 'Your answers',
     disclaimer:
       'This is a summary, not a diagnosis or prescription. A qualified healthcare professional must assess your symptoms.',
@@ -240,6 +245,8 @@ const COPY: Record<Language, Copy> = {
     summary: 'बदलने योग्य सारांश',
     summaryHelp: 'डॉक्टर को दिखाने से पहले इसे बदल सकते हैं। यह अपने आप नहीं भेजा जाता।',
     nextSteps: 'आगे क्या कर सकते हैं',
+    aiGenerated: 'AI द्वारा तैयार',
+    chatCta: 'चैट में आगे पूछें',
     answers: 'आपके उत्तर',
     disclaimer:
       'यह सारांश है, निदान या नुस्खा नहीं। आपके लक्षणों की जाँच योग्य स्वास्थ्य पेशेवर को करनी चाहिए।',
@@ -278,6 +285,8 @@ const COPY: Record<Language, Copy> = {
     summary: 'बदलता येणारा सारांश',
     summaryHelp: 'डॉक्टरांना दाखवण्यापूर्वी हे बदलू शकता. हे स्वतःहून पाठवले जात नाही.',
     nextSteps: 'पुढे काय करू शकता',
+    aiGenerated: 'AI द्वारे तयार',
+    chatCta: 'चॅटमध्ये पुढे विचारा',
     answers: 'तुमची उत्तरे',
     disclaimer:
       'हा सारांश आहे, निदान किंवा औषधोपचार नाही. तुमच्या लक्षणांचे मूल्यांकन पात्र आरोग्य व्यावसायिकाने करावे.',
@@ -401,12 +410,21 @@ function composeMessage(
   return parts.join('. ');
 }
 
+export interface SymptomChatSeed {
+  summary: string;
+  nextSteps: string[];
+}
+
 export function SymptomIntakePanel({
   language,
   onClose,
+  onSeedChat,
+  onOpenChat,
 }: {
   language: Language;
   onClose: () => void;
+  onSeedChat?: (seed: SymptomChatSeed) => void;
+  onOpenChat?: () => void;
 }) {
   const copy = COPY[language];
   const [stage, setStage] = useState<Stage>('describe');
@@ -423,6 +441,7 @@ export function SymptomIntakePanel({
   const [summaryDraft, setSummaryDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const seededRef = useRef('');
 
   const selectedSymptoms = useMemo(
     () => SYMPTOMS.filter((symptom) => selected.includes(symptom.id)),
@@ -496,6 +515,10 @@ export function SymptomIntakePanel({
       );
       if (response.emergency || response.followUpQuestions.length === 0) {
         setStage('result');
+        if (!response.emergency && onSeedChat && seededRef.current !== response.requestId) {
+          seededRef.current = response.requestId;
+          onSeedChat({ summary: response.summary, nextSteps: response.nextSteps });
+        }
       } else {
         setQuestions(response.followUpQuestions);
         setQuestionIndex(0);
@@ -884,7 +907,14 @@ export function SymptomIntakePanel({
           </section>
 
           <section>
-            <h3 className="text-sm font-semibold text-navy">{copy.nextSteps}</h3>
+            <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-navy">
+              {copy.nextSteps}
+              {result.nextStepsSource === 'ai' ? (
+                <span className="rounded-full bg-teal-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-dark">
+                  {copy.aiGenerated}
+                </span>
+              ) : null}
+            </h3>
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-body">
               {result.nextSteps.map((step, index) => (
                 <li key={`${step}-${index}`}>{step}</li>
@@ -898,6 +928,11 @@ export function SymptomIntakePanel({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {onOpenChat ? (
+              <Button variant="secondary" onClick={onOpenChat}>
+                <MessageCircle className="h-4 w-4" aria-hidden="true" /> {copy.chatCta}
+              </Button>
+            ) : null}
             <Button variant="secondary" onClick={reset}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" /> {copy.newCheck}
             </Button>

@@ -42,6 +42,8 @@ Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (29 unit tests); `S
 - Browser map uses OSM tiles; `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
 - Scanned images and scanned PDFs require the system `tesseract` binary plus `poppler-utils`; `scripts/install-ocr.sh` installs them. The AI status endpoint reports `ocrAvailable`, and the Vault UI only shows the OCR warning when it is false. Text PDFs and TXT files work without OCR.
 - iCare chat history is in-memory only (cleared on refresh).
+- Symptom intake returns rules-based follow-ups, then asks Gemini for 3-5 next steps on the final turn (`nextStepsSource: ai`), falling back to rules if the provider fails. The final summary and next steps are seeded into the iCare chat as a user/assistant pair so the patient can continue the conversation.
+- The appointments UI was removed (nav, dashboard card, page, and doctor booking card). Backend appointment routes remain for API compatibility.
 - Supabase email confirmation is ON; new signups must confirm before login.
 - Intelligence modules use `JsonStoreService` under `apps/api/.data` (atomic temp-write, owner-scoped keys) because the current Supabase keys cannot run DDL. `0003_intelligence_modules.sql` mirrors the same entities for production.
 - Emergency hospital and pharmacy lookup use Google Maps Platform only. There is deliberately no OSM/Nominatim/Overpass fallback in emergency. The supplied server key currently returns `403`, so the UI shows an honest unavailable state and a Google Maps link.
@@ -71,4 +73,4 @@ Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (29 unit tests); `S
 `demo@medicare.ai` / `Medicare@123` (local admin via `ADMIN_EMAILS`), `demo2@medicare.ai` / `Medicare@123` (email-confirmed). Remove before production.
 
 ## Verification
-`SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` plus `cd apps/ai-service && .venv/bin/python -m pytest -q` (29 tests), `npm --workspace apps/web run typecheck`, `npm --workspace apps/api run build`, and `npm --workspace apps/web run build`. Manual E2E covers auth, profile, hospitals, vault, iCare, emergency SOS/helper/invalid link, medicine search/detail/compare/prices/scanner/my medicines, doctor search/AI suggestion/profile/booking, appointments/doctor console, admin queue/ambulance/audit, and cross-user 404 isolation. See `docs/completion-report.md`; API routes are in `docs/api.md`.
+`SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` plus `cd apps/ai-service && .venv/bin/python -m pytest -q` (39 tests), `npm --workspace apps/web run typecheck`, `npm --workspace apps/api run build`, and `npm --workspace apps/web run build`. Manual E2E covers auth, profile, hospitals, vault, iCare, emergency SOS/helper/invalid link, medicine search/detail/compare/prices/scanner/my medicines, doctor search/AI suggestion/profile, admin queue/ambulance/audit, and cross-user 404 isolation. See `docs/completion-report.md`; API routes are in `docs/api.md`.
