@@ -16,7 +16,6 @@ import {
   Search,
   Sparkles,
   Star,
-  Stethoscope,
 } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
@@ -55,6 +54,7 @@ export default function DoctorsPage() {
   const [concern, setConcern] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [recommendation, setRecommendation] = useState<SpecialtyRecommendationResponse | null>(null);
+  const visibleSources = results?.sources?.filter((source) => source.id !== 'hpr' && source.id !== 'uhi') ?? [];
 
   async function search(overrides?: { q?: string; specialty?: string; city?: string }) {
     setLoading(true);
@@ -159,7 +159,7 @@ export default function DoctorsPage() {
           <input value={city} onChange={(event) => setCity(event.target.value)} placeholder="City or area" aria-label="City" className="rounded-lg border border-border bg-white px-3 py-2.5 text-sm" />
           <Button type="submit" loading={loading}>Search</Button>
         </form>
-        <p className="mt-3 text-xs text-muted">Results include provider-submitted profiles only. HPR registry lookup and UHI network discovery are not configured. A verified badge records a credential check; it is not a guarantee of care.</p>
+        <p className="mt-3 text-xs text-muted">Results include provider-submitted profiles only. A verified badge records a credential check; it is not a guarantee of care.</p>
       </Card>
 
       <Card className="border-teal/30 bg-teal-soft/30 p-5">
@@ -261,74 +261,65 @@ export default function DoctorsPage() {
         </Card>
       ) : null}
 
-      <Card className="p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-navy">Doctors</h2>
-            <p className="mt-1 text-sm text-muted">{results ? `${results.total} published provider${results.total === 1 ? '' : 's'}` : 'Enter a filter or search.'}</p>
+      {loading || (results && results.items.length > 0) ? (
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-navy">Doctors</h2>
+              <p className="mt-1 text-sm text-muted">{results ? `${results.total} published provider${results.total === 1 ? '' : 's'}` : 'Enter a filter or search.'}</p>
+            </div>
+            {selected.length >= 2 ? (
+              <Button onClick={() => router.push(`/doctors/compare?ids=${selected.join(',')}`)}><Scale className="h-4 w-4" /> Compare selected ({selected.length})</Button>
+            ) : <p className="text-xs text-muted">Select 2–3 profiles to compare.</p>}
           </div>
-          {selected.length >= 2 ? (
-            <Button onClick={() => router.push(`/doctors/compare?ids=${selected.join(',')}`)}><Scale className="h-4 w-4" /> Compare selected ({selected.length})</Button>
-          ) : <p className="text-xs text-muted">Select 2–3 profiles to compare.</p>}
-        </div>
 
-        {results?.sources?.length ? (
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {results.sources.map((source) => (
-              <div key={source.id} className="rounded-lg border border-border bg-page px-3 py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-xs font-semibold text-navy">{source.name}</p>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${source.configured ? 'bg-success-bg text-success' : 'bg-warning-bg text-warning'}`}>{source.status.replace(/_/g, ' ')}</span>
+          {visibleSources.length ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {visibleSources.map((source) => (
+                <div key={source.id} className="rounded-lg border border-border bg-page px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-semibold text-navy">{source.name}</p>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${source.configured ? 'bg-success-bg text-success' : 'bg-warning-bg text-warning'}`}>{source.status.replace(/_/g, ' ')}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">{source.region}</p>
                 </div>
-                <p className="mt-1 text-[11px] text-muted">{source.region}</p>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {loading && !results ? <p className="mt-4 text-sm text-muted">Loading providers…</p> : results && results.items.length ? (
-          <div className="mt-4 grid gap-3 lg:grid-cols-2">
-            {results.items.map((doctor) => {
-              const verification = verificationLabel(doctor);
-              const clinic = doctor.clinics[0];
-              return (
-                <div key={doctor.id} className={`rounded-lg border p-4 ${selected.includes(doctor.id) ? 'border-teal bg-teal-soft/20' : 'border-border'}`}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-semibold text-navy">{doctor.name}</h3>
-                      <p className="mt-1 text-xs text-muted">{doctor.specialties.join(', ')} · {doctor.experienceYears} yrs experience{doctor.systemOfMedicine ? ` · ${doctor.systemOfMedicine}` : ''}</p>
+              ))}
+            </div>
+          ) : null}
+          {loading ? (
+            <p className="mt-4 text-sm text-muted">Loading providers…</p>
+          ) : (
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              {results?.items.map((doctor) => {
+                const verification = verificationLabel(doctor);
+                const clinic = doctor.clinics[0];
+                return (
+                  <div key={doctor.id} className={`rounded-lg border p-4 ${selected.includes(doctor.id) ? 'border-teal bg-teal-soft/20' : 'border-border'}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-navy">{doctor.name}</h3>
+                        <p className="mt-1 text-xs text-muted">{doctor.specialties.join(', ')} · {doctor.experienceYears} yrs experience{doctor.systemOfMedicine ? ` · ${doctor.systemOfMedicine}` : ''}</p>
+                      </div>
+                      <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${verification.className}`}>{verification.label}</span>
                     </div>
-                    <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${verification.className}`}>{verification.label}</span>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-body">{doctor.bio}</p>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                      <span>₹{doctor.consultationFee} consultation</span>
+                      {clinic ? <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {clinic.city}</span> : null}
+                      <span className="inline-flex items-center gap-1"><BadgeCheck className="h-3 w-3" /> {doctor.consultationTypes.join(' / ')}</span>
+                      <span className="inline-flex items-center gap-1"><Database className="h-3 w-3" /> {doctor.sourceType === 'demo' ? 'Demo source' : 'Provider record'}</span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Link href={`/doctors/${doctor.id}`} className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-page">View profile <ArrowRight className="h-3 w-3" /></Link>
+                      <button type="button" onClick={() => toggleCompare(doctor.id)} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${selected.includes(doctor.id) ? 'bg-teal text-white' : 'border border-border bg-white text-navy hover:bg-page'}`}><Scale className="h-3 w-3" /> {selected.includes(doctor.id) ? 'Selected' : 'Compare'}</button>
+                    </div>
                   </div>
-                  <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-body">{doctor.bio}</p>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                    <span>₹{doctor.consultationFee} consultation</span>
-                    {clinic ? <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {clinic.city}</span> : null}
-                    <span className="inline-flex items-center gap-1"><BadgeCheck className="h-3 w-3" /> {doctor.consultationTypes.join(' / ')}</span>
-                    <span className="inline-flex items-center gap-1"><Database className="h-3 w-3" /> {doctor.sourceType === 'demo' ? 'Demo source' : 'Provider record'}</span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Link href={`/doctors/${doctor.id}`} className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-page">View profile <ArrowRight className="h-3 w-3" /></Link>
-                    <button type="button" onClick={() => toggleCompare(doctor.id)} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${selected.includes(doctor.id) ? 'bg-teal text-white' : 'border border-border bg-white text-navy hover:bg-page'}`}><Scale className="h-3 w-3" /> {selected.includes(doctor.id) ? 'Selected' : 'Compare'}</button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="mt-4 rounded-lg border border-dashed border-border p-6 text-center">
-            <Stethoscope className="mx-auto h-8 w-8 text-muted" />
-            <p className="mt-2 text-sm font-medium text-navy">No participating providers match</p>
-            <p className="mt-1 text-sm text-muted">This is an honest empty result, not a placeholder list. Try a different specialty or city.</p>
-            <Button variant="secondary" className="mt-3" onClick={() => { setQ(''); setSpecialty(''); setCity(''); void search({ q: '', specialty: '', city: '' }); }}>Clear filters</Button>
-          </div>
-        )}
-      </Card>
-
-      <Alert variant="warning" title="What verification means here">
-        A verification badge records that an authorized reviewer checked the submitted registration evidence against an
-        official source on a stated date. It is not a guarantee of clinical competence, current good standing, fees, or
-        availability. HPR/UHI checks are not configured in this environment.
-      </Alert>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      ) : null}
     </div>
   );
 }
