@@ -5,26 +5,41 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Building2,
+  CalendarClock,
   ChevronDown,
+  ClipboardList,
   FolderLock,
   LayoutDashboard,
   LogOut,
   Menu,
+  Pill,
+  ShieldCheck,
+  Siren,
   Sparkles,
+  Stethoscope,
   User,
   X,
 } from 'lucide-react';
 import { Brand } from './brand';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
+import { apiFetch } from '@/lib/api';
+import type { Profile } from '@/lib/types';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/emergency', label: 'Emergency SOS', icon: Siren },
   { href: '/hospitals', label: 'Hospital Intelligence', icon: Building2 },
+  { href: '/medicines', label: 'Medicine Intelligence', icon: Pill },
+  { href: '/doctors', label: 'Doctor Intelligence', icon: Stethoscope },
+  { href: '/appointments', label: 'Appointments', icon: CalendarClock },
   { href: '/vault', label: 'Medical Vault', icon: FolderLock },
   { href: '/icare', label: 'iCare AI', icon: Sparkles },
   { href: '/profile', label: 'Profile', icon: User },
 ];
+
+const PROVIDER_NAV = { href: '/provider', label: 'Provider portal', icon: ClipboardList };
+const ADMIN_NAV = { href: '/admin', label: 'Admin workspace', icon: ShieldCheck };
 
 function initials(name: string, email: string): string {
   const source = name?.trim() || email?.split('@')[0] || 'P';
@@ -33,10 +48,18 @@ function initials(name: string, email: string): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavLinks({
+  pathname,
+  items,
+  onNavigate,
+}: {
+  pathname: string;
+  items: typeof NAV;
+  onNavigate?: () => void;
+}) {
   return (
     <nav className="space-y-1" aria-label="Main navigation">
-      {NAV.map((item) => {
+      {items.map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;
         return (
@@ -73,8 +96,20 @@ export function AppShell({
   const supabase = createClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [roles, setRoles] = useState<{ isAdmin: boolean; isDoctor: boolean } | null>(null);
 
-  const current = NAV.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+  useEffect(() => {
+    apiFetch<Profile>('/profile')
+      .then((profile) => setRoles(profile.roles ?? null))
+      .catch(() => setRoles(null));
+  }, []);
+
+  const navItems = roles?.isAdmin
+    ? [...NAV, PROVIDER_NAV, ADMIN_NAV]
+    : roles?.isDoctor
+      ? [...NAV, PROVIDER_NAV]
+      : NAV;
+  const current = navItems.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -95,7 +130,7 @@ export function AppShell({
           <Brand />
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-3">
-          <NavLinks pathname={pathname} />
+          <NavLinks pathname={pathname} items={navItems} />
         </div>
         <div className="border-t border-border p-4">
           <p className="text-xs leading-relaxed text-muted">
@@ -121,7 +156,7 @@ export function AppShell({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-3 py-3">
-              <NavLinks pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+              <NavLinks pathname={pathname} items={navItems} onNavigate={() => setMobileOpen(false)} />
             </div>
           </div>
         </div>

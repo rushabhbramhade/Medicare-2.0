@@ -14,6 +14,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../common/auth.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import { AuthenticatedUser } from '../common/types';
+import { AnalyzeDocumentDto } from './vault.dto';
 import { VaultService } from './vault.service';
 
 @Controller('api/v1/vault/documents')
@@ -34,6 +35,25 @@ export class VaultController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.vault.list(user);
+  }
+
+  @Get('analyzer/status')
+  analyzerStatus() {
+    return this.vault.analyzerStatus();
+  }
+
+  @Post(':id/analyze')
+  analyze(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AnalyzeDocumentDto,
+  ) {
+    return this.vault.analyze(user, id, dto);
+  }
+
+  @Get(':id/analyses')
+  analyses(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.vault.listAnalyses(user, id);
   }
 
   @Get(':id/access')

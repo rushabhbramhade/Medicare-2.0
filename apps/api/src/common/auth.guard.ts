@@ -34,6 +34,7 @@ export class AuthGuard implements CanActivate {
       id: user.id,
       email: user.email ?? null,
       userMetadata: (user.user_metadata ?? {}) as Record<string, unknown>,
+      appMetadata: (user.app_metadata ?? {}) as Record<string, unknown>,
     };
     return true;
   }

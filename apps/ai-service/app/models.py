@@ -20,6 +20,17 @@ class ChatRequest(BaseModel):
     history: list[ChatTurn] = Field(default_factory=list, max_length=24)
 
 
+class AttachmentInfo(BaseModel):
+    filename: str
+    mimeType: str
+    extractionStatus: Literal["readable", "partial", "unreadable"]
+    method: str
+    pagesProcessed: int | None = None
+    ocrConfidence: float | None = None
+    warnings: list[str] = Field(default_factory=list)
+    charactersExtracted: int = 0
+
+
 class ChatResponse(BaseModel):
     reply: str
     model: str
@@ -28,6 +39,7 @@ class ChatResponse(BaseModel):
     request_id: str
     latency_ms: int
     safety_notice: str
+    attachment: AttachmentInfo | None = None
 
 
 class HealthResponse(BaseModel):

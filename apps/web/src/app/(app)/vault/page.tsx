@@ -6,20 +6,34 @@ import {
   Eye,
   FileText,
   FolderLock,
+  History,
   Image as ImageIcon,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
+import {
+  AnalysisConsentDialog,
+  AnalysisHistoryPanel,
+  AnalysisResultPanel,
+} from '@/components/vault-analysis';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field, Input } from '@/components/ui/form';
 import { ApiError, apiFetch, apiUpload } from '@/lib/api';
-import type { DocumentItem, DocumentsResponse } from '@/lib/types';
+import type {
+  AnalysisHistoryItem,
+  AnalysisHistoryResponse,
+  AnalyzerStatus,
+  DocumentItem,
+  DocumentsResponse,
+  VaultAnalysis,
+} from '@/lib/types';
 import { cn, formatBytes, formatDate } from '@/lib/utils';
 
 const ACCEPTED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'text/plain'];
@@ -50,6 +64,23 @@ export default function VaultPage() {
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatus | null>(null);
+  const [consentTarget, setConsentTarget] = useState<DocumentItem | null>(null);
+  const [analysisDocument, setAnalysisDocument] = useState<DocumentItem | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysis, setAnalysis] = useState<VaultAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState('');
+  const analysisRequest = useRef(0);
+
+  const [historyDocument, setHistoryDocument] = useState<DocumentItem | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
+  const [historyAvailable, setHistoryAvailable] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyRequest = useRef(0);
+
   const loadDocuments = useCallback(async () => {
     setLoading(true);
     setLoadError('');
@@ -66,6 +97,12 @@ export default function VaultPage() {
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    apiFetch<AnalyzerStatus>('/vault/documents/analyzer/status')
+      .then(setAnalyzerStatus)
+      .catch(() => setAnalyzerStatus(null));
+  }, []);
 
   function pickFile(candidate: File | null | undefined) {
     setUploadError('');
@@ -149,6 +186,99 @@ export default function VaultPage() {
     } finally {
       setDeleting(false);
     }
+  }
+
+  function requestAnalysis(document: DocumentItem) {
+    setAnalysisError('');
+    setConsentTarget(document);
+  }
+
+  async function startAnalysis() {
+    if (!consentTarget) return;
+    const target = consentTarget;
+    const requestId = ++analysisRequest.current;
+    setConsentTarget(null);
+    setAnalysisDocument(target);
+    setAnalysisOpen(true);
+    setAnalysis(null);
+    setAnalysisError('');
+    setAnalyzing(true);
+
+    try {
+      const result = await apiFetch<VaultAnalysis>(`/vault/documents/${target.id}/analyze`, {
+        method: 'POST',
+        body: JSON.stringify({ consent: true, analysisMode: 'text' }),
+      });
+      if (analysisRequest.current === requestId) setAnalysis(result);
+    } catch (err) {
+      if (analysisRequest.current === requestId) {
+        setAnalysisError(
+          err instanceof ApiError ? err.message : 'The AI analyzer could not process this document.',
+        );
+      }
+    } finally {
+      if (analysisRequest.current === requestId) setAnalyzing(false);
+    }
+  }
+
+  function closeAnalysis() {
+    analysisRequest.current += 1;
+    setAnalysisOpen(false);
+    setAnalysis(null);
+    setAnalysisError('');
+    setAnalyzing(false);
+  }
+
+  function retryAnalysis() {
+    if (!analysisDocument) return;
+    analysisRequest.current += 1;
+    setAnalysisOpen(false);
+    setAnalysis(null);
+    setAnalysisError('');
+    setAnalyzing(false);
+    setConsentTarget(analysisDocument);
+  }
+
+  async function openHistory(document: DocumentItem) {
+    const requestId = ++historyRequest.current;
+    setHistoryDocument(document);
+    setHistoryOpen(true);
+    setHistory([]);
+    setHistoryAvailable(true);
+    setHistoryError('');
+    setHistoryLoading(true);
+
+    try {
+      const data = await apiFetch<AnalysisHistoryResponse>(`/vault/documents/${document.id}/analyses`);
+      if (historyRequest.current !== requestId) return;
+      setHistory(data.analyses);
+      setHistoryAvailable(data.available);
+    } catch (err) {
+      if (historyRequest.current !== requestId) return;
+      setHistoryError(err instanceof ApiError ? err.message : 'Saved analyses could not be loaded.');
+    } finally {
+      if (historyRequest.current === requestId) setHistoryLoading(false);
+    }
+  }
+
+  function closeHistory() {
+    historyRequest.current += 1;
+    setHistoryOpen(false);
+    setHistoryDocument(null);
+    setHistory([]);
+    setHistoryError('');
+    setHistoryLoading(false);
+  }
+
+  function viewHistoryItem(item: AnalysisHistoryItem) {
+    if (!historyDocument) return;
+    const document = historyDocument;
+    closeHistory();
+    setAnalysisDocument(document);
+    setAnalysis({ ...item.result_json, analysisId: item.id });
+    setAnalysisError('');
+    setAnalyzing(false);
+    setAnalysisOpen(true);
   }
 
   return (
@@ -317,6 +447,16 @@ export default function VaultPage() {
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
+                      <Button className="px-3 py-1.5 text-xs" onClick={() => requestAnalysis(document)}>
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI Analyzer
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="px-3 py-1.5 text-xs"
+                        onClick={() => void openHistory(document)}
+                      >
+                        <History className="h-3.5 w-3.5" aria-hidden="true" /> History
+                      </Button>
                       <Button
                         variant="secondary"
                         className="px-3 py-1.5 text-xs"
@@ -351,7 +491,9 @@ export default function VaultPage() {
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal" aria-hidden="true" />
         <p>
           Files are stored in a private storage bucket and accessed through short-lived signed links. They are never
-          shared with other patients and are not sent to iCare AI automatically.
+          shared with other patients. The AI Analyzer sends document text — and for images, the image — to the configured provider only after you
+          confirm; it is never sent automatically. A consented analysis is saved with your document so you can review
+          it later, and deleting the document deletes its analyses.
         </p>
       </Card>
 
@@ -363,6 +505,36 @@ export default function VaultPage() {
         loading={deleting}
         onConfirm={confirmDelete}
         onCancel={() => setConfirmId(null)}
+      />
+
+      <AnalysisConsentDialog
+        open={Boolean(consentTarget)}
+        documentName={consentTarget?.name ?? ''}
+        status={analyzerStatus}
+        loading={analyzing}
+        onConfirm={() => void startAnalysis()}
+        onCancel={() => setConsentTarget(null)}
+      />
+
+      <AnalysisResultPanel
+        open={analysisOpen}
+        documentName={analysisDocument?.name ?? ''}
+        analysis={analysis}
+        loading={analyzing}
+        error={analysisError}
+        onClose={closeAnalysis}
+        onRetry={retryAnalysis}
+      />
+
+      <AnalysisHistoryPanel
+        open={historyOpen}
+        documentName={historyDocument?.name ?? ''}
+        items={history}
+        loading={historyLoading}
+        error={historyError}
+        available={historyAvailable}
+        onClose={closeHistory}
+        onSelect={viewHistoryItem}
       />
     </div>
   );

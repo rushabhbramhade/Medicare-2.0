@@ -34,3 +34,6 @@ coverage/
 
 # runtime pid/log dir
 .run/
+
+# local demo data store
+.data/
