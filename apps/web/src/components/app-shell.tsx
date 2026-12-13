@@ -7,7 +7,6 @@ import {
   Building2,
   CalendarClock,
   ChevronDown,
-  ClipboardList,
   FolderLock,
   LayoutDashboard,
   LogOut,
@@ -38,7 +37,6 @@ const NAV = [
   { href: '/profile', label: 'Profile', icon: User },
 ];
 
-const PROVIDER_NAV = { href: '/provider', label: 'Provider portal', icon: ClipboardList };
 const ADMIN_NAV = { href: '/admin', label: 'Admin workspace', icon: ShieldCheck };
 
 function initials(name: string, email: string): string {
@@ -104,11 +102,7 @@ export function AppShell({
       .catch(() => setRoles(null));
   }, []);
 
-  const navItems = roles?.isAdmin
-    ? [...NAV, PROVIDER_NAV, ADMIN_NAV]
-    : roles?.isDoctor
-      ? [...NAV, PROVIDER_NAV]
-      : NAV;
+  const navItems = roles?.isAdmin ? [...NAV, ADMIN_NAV] : NAV;
   const current = navItems.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
 
   useEffect(() => {

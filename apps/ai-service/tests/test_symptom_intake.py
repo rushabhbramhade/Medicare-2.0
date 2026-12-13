@@ -62,3 +62,22 @@ def test_hindi_copy():
     assert result.disclaimer
     assert any("बुखार" in symptom.wording for symptom in result.reportedSymptoms)
     assert any("?" in question.question for question in result.followUpQuestions)
+
+
+def test_summary_includes_guided_answers():
+    result = run_symptom_intake(
+        "Symptoms: Fever, Cough. When it started: 2 days ago. "
+        "How severe it is: Mild. Whether it is getting better or worse: Getting better.",
+        "en",
+        ["onset", "severity", "progression"],
+    )
+    assert "Details you added:" in result.summary
+    assert "2 days ago" in result.summary
+    assert "Mild" in result.summary
+    assert "Getting better" in result.summary
+    assert result.followUpQuestions == []
+
+
+def test_marathi_symptom_label_is_detected():
+    result = run_symptom_intake("ताप आणि खोकला", "mr", [])
+    assert any("ताप" in symptom.wording for symptom in result.reportedSymptoms)

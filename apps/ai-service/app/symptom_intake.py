@@ -37,13 +37,14 @@ _COPY = {
             "Seek urgent care if you develop chest pain, difficulty breathing, severe bleeding, fainting, or other red-flag symptoms.",
         ],
         "questions": {
-            "onset": "When did this start?",
-            "duration": "How long has this been going on?",
-            "severity": "How severe is it? For example, mild, moderate, or severe.",
-            "progression": "Is it getting better, worse, or staying the same?",
-            "associated": "Do you have any other symptoms, such as fever, vomiting, or a rash?",
+            "onset": "When did you first notice this symptom?",
+            "duration": "How long has it been happening?",
+            "severity": "How bad is it right now? Choose mild, moderate, or severe.",
+            "progression": "Is it getting better, getting worse, or staying the same?",
+            "associated": "Do you also have fever, vomiting, a rash, or any other symptom?",
         },
         "reported": "What you reported, in your own words:",
+        "details": "Details you added:",
         "missing": "Details still missing:",
         "missing_labels": {
             "onset": "when it started",
@@ -79,6 +80,7 @@ _COPY = {
             "associated": "क्या आपको बुखार, उल्टी या दाने जैसे अन्य लक्षण हैं?",
         },
         "reported": "आपने अपने शब्दों में जो बताया:",
+        "details": "आपने जोड़ी गई जानकारी:",
         "missing": "अभी भी अनुपलब्ध जानकारी:",
         "missing_labels": {
             "onset": "यह कब शुरू हुआ",
@@ -114,6 +116,7 @@ _COPY = {
             "associated": "तुम्हाला ताप, उलटी किंवा पुरळ यांसारखी इतर लक्षणे आहेत का?",
         },
         "reported": "तुम्ही तुमच्या शब्दांत जे सांगितले:",
+        "details": "तुम्ही जोडलेली माहिती:",
         "missing": "अजूनही अनुपलब्ध माहिती:",
         "missing_labels": {
             "onset": "हे कधी सुरू झाले",
@@ -298,6 +301,9 @@ _EN_SYMPTOM_KEYWORDS = [
     "bruising",
     "chills",
     "sweating",
+    "body ache",
+    "heart racing",
+    "burning when urinating",
 ]
 _LOCAL_SYMPTOM_KEYWORDS = [
     "बुखार",
@@ -328,6 +334,47 @@ _LOCAL_SYMPTOM_KEYWORDS = [
     "घाम",
     "सर्दी",
     "घसा दुखणे",
+    "नाक बहना",
+    "शरीर में दर्द",
+    "सांस लेने में कठिनाई",
+    "सीने में दर्द",
+    "घरघराहट",
+    "दिल की धड़कन तेज",
+    "मतली",
+    "कब्ज",
+    "पेट दर्द",
+    "दाने",
+    "कमर दर्द",
+    "जोड़ों में दर्द",
+    "पेशाब में जलन",
+    "धुंधला दिखना",
+    "कान दर्द",
+    "दांत दर्द",
+    "ताप",
+    "खोकला",
+    "डोकेदुखी",
+    "घसा दुखणे",
+    "नाक वाहणे",
+    "अंगदुखी",
+    "थकवा",
+    "दम लागणे",
+    "छातीत दुखणे",
+    "श्वास घेताना घरघर",
+    "हृदयाचे ठोके वेगाने",
+    "मळमळ",
+    "उलटी",
+    "जुलाब",
+    "बद्धकोष्ठता",
+    "पोटदुखी",
+    "पुरळ",
+    "खाज",
+    "सूज",
+    "पाठदुखी",
+    "सांधेदुखी",
+    "लघवीत जळजळ",
+    "अस्पष्ट दिसणे",
+    "कानदुखी",
+    "दातदुखी",
 ]
 _EN_SYMPTOM_RE = re.compile(
     r"\b(" + "|".join(re.escape(keyword) for keyword in _EN_SYMPTOM_KEYWORDS) + r")\b",
@@ -468,6 +515,25 @@ def _follow_up_questions(
     return questions
 
 
+_DETAIL_LABELS = (
+    "When it started",
+    "How long it has lasted",
+    "How severe it is",
+    "Whether it is getting better or worse",
+    "Other symptoms",
+)
+
+
+def _extract_details(text: str) -> list[str]:
+    details: list[str] = []
+    for label in _DETAIL_LABELS:
+        match = re.search(rf"{re.escape(label)}:\s*([^.]*)", text, re.IGNORECASE)
+        value = match.group(1).strip() if match else ""
+        if value:
+            details.append(value)
+    return details
+
+
 def _build_summary(
     symptoms: list[ReportedSymptom],
     text: str,
@@ -481,6 +547,9 @@ def _build_summary(
         body = text.strip() or copy["no_symptom"]
 
     lines = [f'{copy["reported"]} "{body}"']
+    details = _extract_details(text)
+    if details:
+        lines.append(f'{copy["details"]} {"; ".join(details)}.')
     missing: list[str] = []
     if not _TIME_ANCHOR.search(text) and not _DURATION.search(text):
         missing.append(copy["missing_labels"]["onset"])

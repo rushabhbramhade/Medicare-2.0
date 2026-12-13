@@ -139,14 +139,9 @@ export default function DoctorsPage() {
         title="Find the right doctor"
         description="Search Medicare participating providers by name, specialty, language, system of medicine or city. Public Google Maps listings are shown separately and are never presented as verified providers."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Link href="/provider" className="inline-flex items-center gap-2 rounded-lg bg-teal px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-dark">
-              <Stethoscope className="h-4 w-4" /> Provider portal
-            </Link>
-            <Link href="/appointments" className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
-              <CalendarClock className="h-4 w-4" /> My appointments
-            </Link>
-          </div>
+          <Link href="/appointments" className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
+            <CalendarClock className="h-4 w-4" /> My appointments
+          </Link>
         }
       />
 
@@ -329,7 +324,7 @@ export default function DoctorsPage() {
           <div className="mt-4 rounded-lg border border-dashed border-border p-6 text-center">
             <Stethoscope className="mx-auto h-8 w-8 text-muted" />
             <p className="mt-2 text-sm font-medium text-navy">No participating providers match</p>
-            <p className="mt-1 text-sm text-muted">This is an honest empty result, not a placeholder list. Try a different specialty or city. Providers can submit a profile through the provider portal.</p>
+            <p className="mt-1 text-sm text-muted">This is an honest empty result, not a placeholder list. Try a different specialty or city.</p>
             <Button variant="secondary" className="mt-3" onClick={() => { setQ(''); setSpecialty(''); setCity(''); void search({ q: '', specialty: '', city: '' }); }}>Clear filters</Button>
           </div>
         )}
