@@ -12,7 +12,7 @@ from dataclasses import dataclass
 _NUM = r"-?\d{1,3}(?:,\d{3})*(?:\.\d+)?|-?\d+(?:\.\d+)?"
 
 _LINE_WITH_COLON = re.compile(
-    rf"^(?P<name>[A-Za-z][A-Za-z0-9 /%()._\-]{{1,60}}?)\s*[:\-]\s*"
+    rf"^(?P<name>[A-Za-z][A-Za-z0-9 /%()._\-]{{1,60}}?)\s*:\s*"
     rf"(?P<value>{_NUM})\s*"
     rf"(?P<unit>[A-Za-z/%µμ][A-Za-z0-9/%µμ^.\-]*)?\s*"
     rf"(?P<rest>.*)$"

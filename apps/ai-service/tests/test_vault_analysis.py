@@ -16,6 +16,33 @@ def _settings() -> Settings:
     return Settings(openrouter_api_key="test-key", openrouter_model="test/model")
 
 
+def test_lab_parser_keeps_reference_range_out_of_the_name():
+    from app.lab_parser import compare_to_reference, parse_lab_values
+
+    values = parse_lab_values(LAB_TEXT)
+
+    assert [(item.name, item.value, item.unit, item.reference) for item in values] == [
+        ("Hemoglobin", "13.5", "g/dL", "13.0–17.0"),
+        ("Creatinine", "1.4", "mg/dL", "0.7–1.3"),
+        ("Total Cholesterol", "180", "mg/dL", "125–200"),
+    ]
+    assert compare_to_reference(values[0].value, values[0].reference) == "within"
+    assert compare_to_reference(values[1].value, values[1].reference) == "above"
+
+
+def test_lab_parser_supports_colon_and_dash_separators():
+    from app.lab_parser import parse_lab_values
+
+    values = parse_lab_values(
+        "Hemoglobin: 13.5 g/dL (13.0-17.0)\nCreatinine - 1.4 mg/dL (0.7-1.3)"
+    )
+
+    assert [(item.name, item.value) for item in values] == [
+        ("Hemoglobin", "13.5"),
+        ("Creatinine", "1.4"),
+    ]
+
+
 def test_provider_failure_falls_back_to_printed_ranges(monkeypatch):
     async def fail(*args, **kwargs):
         raise OpenRouterError("provider unavailable")
