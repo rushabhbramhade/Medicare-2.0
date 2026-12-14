@@ -9,6 +9,7 @@ Patient healthcare web app: Login/Sign Up → Dashboard → Emergency SOS, Hospi
 - `apps/web` — Next.js 15 App Router, React 19, Tailwind v4, Leaflet.
 - `apps/api` — NestJS 11 gateway: Supabase JWT auth, profile, hospitals, vault, iCare proxy, emergency, medicine, doctor, appointments, admin.
 - `apps/ai-service` — FastAPI + Gemini, internal-only (`x-internal-token`).
+- `docs/PROJECT.md` — single consolidated project guide: modules, API, SMS, env, migrations, tests, limitations.
 - `supabase/migrations/0001_init.sql` — schema, RLS, private bucket policies.
 - `supabase/migrations/0002_enhancements.sql` — `document_analyses`, RLS, and the private `medical-analyses-private` bucket.
 - `supabase/migrations/0003_intelligence_modules.sql` — emergency, medicine, doctor, appointment, and audit tables.
@@ -30,7 +31,7 @@ bash scripts/check-health.sh
 bash scripts/stop-all.sh
 ```
 Dev: `npm run dev` (API+web) plus uvicorn for the AI service.
-Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (39 unit tests); `SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` (legacy 7 API checks); `SMOKE_TOKEN="<token>" bash scripts/test-intelligence.sh` (read-only intelligence checks); `npm --workspace apps/web run typecheck`; `npm --workspace apps/api run build`; `npm --workspace apps/web run build`.
+Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (41 unit tests); `SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` (legacy 7 API checks); `SMOKE_TOKEN="<token>" bash scripts/test-intelligence.sh` (read-only intelligence checks); `npm --workspace apps/web run typecheck`; `npm --workspace apps/api run build`; `npm --workspace apps/web run build`.
 
 ## Architecture decisions
 - The browser calls same-origin `/backend/*`; `next.config.ts` rewrites it to `http://localhost:12001/api/v1/*`.
@@ -41,7 +42,7 @@ Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (39 unit tests); `S
 - Analysis JSON lives at `{userId}/{documentId}/...` in the private `medical-analyses-private` bucket. `GET .../analyses` merges `document_analyses` and storage by id; deleting a document removes both. The bucket has no authenticated policies; only the service role can read it.
 - Gemini client retries 429/5xx/timeouts, rejects malformed JSON as `provider_error`, and falls back across configured models.
 - Hospital provider order: Google Places (New) → Nominatim → Overpass. The supplied Google key is used with `GOOGLE_MAPS_REFERER`; Places calls succeed in this environment, and OSM remains the fallback when Google fails. Nominatim is the fast search path; Overpass is used only as an empty-result fallback and for details enrichment (single element, 5s budget). Search resolves an exact healthcare geocode (for example `Asian Heart Institute`) and puts it first at 0 m. Emergency hospital lookup is Google-only and shows an honest unavailable state when the key is rejected.
-- Browser map uses OSM tiles; `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
+- Browser map uses OSM tiles; no Google browser key is required.
 - PharmEasy search HTML uses `medicineName`/`productName` card classes and `/online-medicine-order/...` hrefs. The adapter is server-side only; keep the browser UA, 30-minute cache, and rate limiter. Product prices and stock can change, so the UI labels these as retail listings, not clinical references.
 - Scanned images and scanned PDFs require the system `tesseract` binary plus `poppler-utils`; `scripts/install-ocr.sh` installs them. The AI status endpoint reports `ocrAvailable`, and the Vault UI only shows the OCR warning when it is false. Text PDFs and TXT files work without OCR.
 - iCare chat history is in-memory only (cleared on refresh).
@@ -79,4 +80,4 @@ Tests: `cd apps/ai-service && .venv/bin/python -m pytest -q` (39 unit tests); `S
 `demo@medicare.ai` / `Medicare@123` (local admin via `ADMIN_EMAILS`), `demo2@medicare.ai` / `Medicare@123` (email-confirmed). Remove before production.
 
 ## Verification
-`SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` plus `cd apps/ai-service && .venv/bin/python -m pytest -q` (39 tests), `npm --workspace apps/web run typecheck`, `npm --workspace apps/api run build`, and `npm --workspace apps/web run build`. Manual E2E covers auth, profile, hospitals, vault, iCare, emergency SOS/helper/invalid link, medicine search/detail/compare/prices/scanner/my medicines, doctor search/AI suggestion/profile, admin queue/ambulance/audit, and cross-user 404 isolation. See `docs/completion-report.md`; API routes are in `docs/api.md`.
+`SMOKE_TOKEN="<token>" bash scripts/smoke-test.sh` plus `cd apps/ai-service && .venv/bin/python -m pytest -q` (41 tests), `npm --workspace apps/web run typecheck`, `npm --workspace apps/api run build`, and `npm --workspace apps/web run build`. Manual E2E covers auth, profile, hospitals, vault, iCare, emergency SOS/helper/invalid link, medicine search/detail/compare/prices/scanner/my medicines, doctor search/AI suggestion/profile, admin queue/ambulance/audit, and cross-user 404 isolation. See `docs/PROJECT.md` for the consolidated project guide, API routes, and known limitations.

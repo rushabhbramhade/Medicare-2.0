@@ -18,6 +18,11 @@
     "test:sms": "node --test apps/api/test/twilio-sms.mock.test.mjs",
     "typecheck": "npm --workspace apps/api run build && npm --workspace apps/web run typecheck"
   },
+  "overrides": {
+    "postcss": "^8.5.35",
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.13"
+  },
   "devDependencies": {
     "concurrently": "^9.1.0"
   },
