@@ -1,237 +1,118 @@
-# Medicare AI
+# Medicare AI 2.0
 
-Medicare AI is a patient healthcare web application with four modules — **Hospital Intelligence**, **Medical Vault**, **iCare AI** and **User Profile** — behind Supabase authentication.
+This repository contains the existing Medicare AI product plus the Hospital, Vault, iCare, Emergency, Medicine, and Doctor intelligence modules. The original enhancement specification is in `01-PRD.md`, `02-ARCHITECTURE.md`, `03-DESIGN.md`, and `04-PHASE-PLAN.md`.
 
-There is **no public landing page**. Unauthenticated visitors start at **Login / Sign Up**; a successful sign-in opens the **Dashboard**.
+Read in this order:
 
-## Stack
+1. `01-PRD.md` — product scope, user journeys and acceptance criteria.
+2. `02-ARCHITECTURE.md` — service boundaries, APIs, data flow and security.
+3. `03-DESIGN.md` — UI/UX behavior and screen states.
+4. `04-PHASE-PLAN.md` — implementation order, tests and definition of done.
 
-| Layer | Technology |
-| --- | --- |
-| Web | Next.js 15 (App Router), React 19, Tailwind CSS v4, Leaflet / react-leaflet |
-| API gateway | NestJS 11, class-validator, `@supabase/supabase-js` |
-| AI service | FastAPI, httpx, Gemini (`gemini-flash-lite-latest` with model fallback) |
-| Identity / storage | Supabase Auth + private Supabase Storage |
-| Hospital data | Google Places (New) when available, OpenStreetMap fallback (Nominatim + Overpass) |
+These documents describe enhancements to the existing Medicare AI repository. They do not authorize a rewrite. OpenHands must inspect the actual code and `AGENTS.md` before implementation.
 
-## Monorepo layout
+## Database setup
 
-```
-apps/web            Next.js frontend (auth pages, app shell, all module screens)
-apps/api            NestJS API: auth guard, profile, hospitals, vault, iCare proxy
-apps/ai-service     FastAPI + Gemini service (internal, token-protected)
-supabase/migrations SQL schema, RLS policies and private storage policies
-scripts/            start-all, stop-all, check-health, smoke-test helpers
-```
+Apply the SQL files in `supabase/migrations/` in order in the Supabase SQL editor:
 
-## Features
+1. `0001_init.sql` — profiles, `medical_documents`, and the private `medical-records-private` bucket.
+2. `0002_enhancements.sql` — consented `document_analyses` history and the private `medical-analyses-private` bucket.
+3. `0003_intelligence_modules.sql` — emergency, medicine, doctor, appointment, and audit tables.
+4. `0004_source_provenance.sql` — source provenance, provider schedules, verification scope, and medicine source metadata.
+5. `0005_emergency_smsalert.sql` — legacy emergency notification schema. Kept for existing events.
+6. `0006_twilio_sms.sql` — Twilio Programmable SMS attempts, daily budget, and removal of the retired push schema.
 
-### Authentication
-- Email/password sign-up and sign-in through Supabase Auth.
-- Session restore via SSR cookies and middleware; protected routes redirect to `/login`.
-- Logout clears the session and returns to Login.
-- Password-reset request plus a set-new-password screen (recovery callback).
-- Root route redirects to Login or Dashboard — no marketing page.
+The intelligence modules currently use the durable JSON store at `apps/api/.data` so the app works without DDL access. The JSON store is owner-scoped and atomic; `0003` is the production schema for the same entities. The existing profile and vault fallbacks remain in place until `0001`/`0002` are applied.
 
-### Hospital Intelligence
-- “Use my location” (browser permission requested only after a user action) or manual location search.
-- Radius selector, result list with distance, rating/open status when returned, phone/website.
-- Interactive Leaflet map; selecting a card highlights its marker and vice versa.
-- Directions action opens Google Maps directions for the selected coordinates.
-- Trust notice: place data is not verified bed/clinical availability.
-- Google Places primary → OpenStreetMap fallback when Google is unavailable.
+If `0002_enhancements.sql` is not applied yet, the API still works: consented analyses are stored as JSON in the private `medical-analyses-private` bucket, and the Vault History view reads them back. Deleting a document removes the file and its saved analyses. The database table is the preferred store once the migration is applied.
 
-### Medical Vault
-- Drag/drop or browse upload with progress, success and error states.
-- Allow-list (PDF, JPG, PNG, WEBP, HEIC, TXT) and 25 MB limit, validated on both client and server.
-- User-scoped private Storage paths (`{userId}/...`), short-lived signed URLs for preview/download.
-- Document list with preview, download and delete (confirmation dialog).
-- Cross-user access is denied; verified with two accounts.
+Only the API uses the Supabase service-role key. Never expose it to the browser.
 
-### iCare AI
-- Chat UI with speaker labels, typing state, retry, clear conversation and English/Hindi/Marathi selector.
-- Gemini called server-side only; the API key never reaches the browser.
-- Safety system prompt plus a visible disclaimer; no diagnosis or prescription claims.
-- Model fallback and safe error messages on timeout/quota failures.
-- Default language follows the profile preference.
+## Modules
 
-### Profile
-- Email read-only; editable full name, optional phone/city, preferred language and avatar URL.
-- Save with success/validation feedback and Cancel to restore last saved values.
-- Persists to auth metadata today; persists to the `profiles` table once the migration is applied.
+- **Hospital Intelligence** — nearby hospital search, map, details, and directions.
+- **Emergency Intelligence** — helper profile, SOS, 24-hour helper link, Google Maps-only hospital lookup, verified ambulance directory, and honest notification status.
+- **Medicine Intelligence** — live search across RxNav/RxNorm, openFDA drug labels, and DailyMed; prescription review; My Medicines; reminders; comparison; and official NPPA price links. No medicine, price, or label text is invented.
+- **Doctor Intelligence** — provider onboarding, source-labelled profiles, weekly schedules and exceptions, live availability, appointment requests with idempotency, and reviewer/admin verification decisions.
+- **Medical Vault** — private report storage and consented AI analysis.
+- **iCare AI** — general health chat, attachments, and symptom intake.
 
-## Quick start
+## Environment
 
-Prerequisites: Node.js 20+, npm, Python 3.11+ and `uv` (or plain `venv`/`pip`).
+Copy each app's `.env.example` and fill the values. New variables used by the intelligence modules:
 
 ```bash
-# 1. Install Node dependencies (workspaces)
+# apps/api/.env
+ADMIN_EMAILS=demo@medicare.ai       # comma-separated; remove for production
+DOCTOR_DEMO_SEED=true                # seeds clearly labeled demo doctors when the directory is empty
+DOCTOR_EMAILS=                       # comma-separated doctor accounts
+APP_BASE_URL=http://localhost:12000  # public URL used in helper links
+DATA_DIR=                            # optional; defaults to apps/api/.data
+MAIL_HOST=                           # empty => demo outbox
+MAIL_PORT=587
+MAIL_SECURE=false
+MAIL_USER=
+MAIL_PASSWORD=
+MAIL_FROM=
+MAIL_FROM_NAME=Medicare AI
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_PHONE_NUMBER=+1...
+TWILIO_ENABLED=false                # development default; no Twilio request
+TWILIO_TEST_MODE=true               # require an allowlisted recipient for real sends
+TWILIO_DRY_RUN=true                 # second safety gate; set false to send real SMS
+TWILIO_MAX_TEST_SMS_PER_DAY=3
+TWILIO_MAX_SMS_PER_SOS=1
+TWILIO_TEST_ALLOWED_RECIPIENTS=     # comma-separated E.164 numbers
+TWILIO_MAX_SEGMENTS_PER_MESSAGE=3
+TWILIO_MAX_SMS_PER_DAY=50
+TWILIO_STATUS_CALLBACK_URL=https://your-api.example.com/api/v1/webhooks/twilio/message-status
+EMERGENCY_LINK_BASE_URL=http://localhost:12000
+EMERGENCY_TOKEN_SECRET=             # optional; generated and persisted in DATA_DIR when blank
+```
+
+Emergency alerts use Twilio Programmable SMS. One SMS is sent to the saved helper phone after each SOS, containing a secure time-limited helper link. No browser notification permission or helper account is required. Twilio status callbacks update the event, and the UI always keeps Call 112 and Call helper available. Provider acceptance is not delivery. See `docs/emergency-sms.md` for the test-mode, allowlist, dry-run, and cost-control behavior.
+
+The supplied Google Maps server key is used for emergency hospitals and pharmacy search only. If Google rejects the key, the UI shows an honest unavailable state and links to Google Maps; emergency never falls back to OSM/Nominatim/Overpass. The browser map for hospital and doctor clinic views uses OSM tiles unless `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is set.
+
+### Real-data source configuration
+
+```bash
+# apps/api/.env
+HPR_BASE_URL=                       # optional ABDM HPR enrichment boundary
+HPR_CLIENT_ID=
+HPR_CLIENT_SECRET=
+UHI_BASE_URL=                       # optional ABDM UHI discovery boundary
+UHI_PARTICIPANT_CODE=
+UHI_CLIENT_ID=
+UHI_CLIENT_SECRET=
+```
+
+Medicine search requires outbound HTTPS to `rxnav.nlm.nih.gov`, `api.fda.gov`, and `dailymed.nlm.nih.gov`. The API caches responses in memory and returns a per-source status. NPPA Pharma Sahi Daam is link-only; Medicare never generates an Indian price.
+
+Doctor search returns provider-submitted profiles plus clearly labeled demo fixtures when `DOCTOR_DEMO_SEED` is enabled and the directory is empty. Demo profiles cannot be verified or published as real providers. ABDM HPR, UHI, and the NMC National Medical Registrar are explicit boundaries: without issued credentials or a reviewer-recorded official-source check, the API reports `not_configured` or `manual` and makes no claim. Verification is a credential check, not a claim of clinical competence or good standing.
+
+See `docs/REAL_DATA_SOURCES.md` for source URLs, terms, and the no-invention policy.
+
+## Run and verify
+
+```bash
 npm install
-
-# 2. AI service virtualenv
-cd apps/ai-service
-uv venv .venv
-uv pip install -r requirements.txt
-cd ../..
-
-# 3. Build both Node apps
+bash scripts/install-ocr.sh                  # Tesseract for scanned images/PDFs
+cd apps/ai-service && uv venv .venv && uv pip install -r requirements.txt && cd ../..
 npm run build
-
-# 4. Start the full stack (AI 8000, API 12001, web 12000)
 bash scripts/start-all.sh
-
-# 5. Check health
 bash scripts/check-health.sh
 ```
 
-Open **http://localhost:12000**. The root redirects to `/login`.
+OCR is a system dependency, not a Python package. Without Tesseract, text-based PDFs and TXT files still work, but scanned images and scanned PDFs cannot be read. Verify with `tesseract --version` and the Vault analyzer status endpoint.
 
-To stop everything: `bash scripts/stop-all.sh`.
-
-### Development mode
+Tests:
 
 ```bash
-npm run dev          # NestJS (watch) + Next.js dev server
-# in another terminal:
-cd apps/ai-service && . .venv/bin/activate && uvicorn app.main:app --reload --port 8000
-```
-
-### Ports
-
-| Service | Port | Notes |
-| --- | --- | --- |
-| Web | 12000 | Browser entry point |
-| API | 12001 | Reached by the browser through the Next rewrite `/backend/*` |
-| AI service | 8000 | Internal only, protected by `INTERNAL_SERVICE_TOKEN` |
-
-## Demo accounts (development only)
-
-| Email | Password |
-| --- | --- |
-| `demo@medicare.ai` | `Medicare@123` |
-| `demo2@medicare.ai` | `Medicare@123` |
-
-Both were created and email-confirmed for end-to-end verification. **Remove them before any real deployment.**
-
-New sign-ups go through Supabase email confirmation (confirmation is enabled on the project), so the UI shows a “Check your email” step. To confirm a test user quickly, confirm it in the Supabase dashboard or via the Admin API.
-
-## Environment variables
-
-Real values live in git-ignored `.env` files. Templates are committed as `.env.example`.
-
-| File | Key variables |
-| --- | --- |
-| `apps/web/.env.local` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_API_BASE=/backend`, `API_PROXY_TARGET=http://localhost:12001`, `NEXT_PUBLIC_MAP_TILE_URL`, `NEXT_PUBLIC_MAP_ATTRIBUTION`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` |
-| `apps/api/.env` | `PORT=12001`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `GOOGLE_MAPS_SERVER_API_KEY`, `GOOGLE_MAPS_REGION`, `GOOGLE_MAPS_LANGUAGE`, `AI_SERVICE_URL`, `INTERNAL_SERVICE_TOKEN`, `VAULT_MAX_BYTES`, `CORS_ORIGINS` |
-| `apps/ai-service/.env` | `GEMINI_API_KEY`, `AI_API_KEY`, `GEMINI_CHAT_MODEL`, `GEMINI_LIGHT_MODEL`, `AI_PROVIDER`, `AI_SERVICE_PORT`, `INTERNAL_SERVICE_TOKEN`, `REQUEST_TIMEOUT_SECONDS`, `MAX_MESSAGE_LENGTH` |
-
-`SUPABASE_SERVICE_ROLE_KEY` and the Gemini key are **server-only**. The browser only receives the publishable Supabase key and the OSM tile URL.
-
-## API reference
-
-All protected routes require `Authorization: Bearer <supabase-access-token>`.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/health` | Public health probe |
-| GET | `/api/v1/profile` | Read own profile |
-| PATCH | `/api/v1/profile` | Update own profile |
-| GET | `/api/v1/hospitals/search?lat=&lng=&radius=&limit=` | Search near coordinates |
-| GET | `/api/v1/hospitals/search?location=&radius=&limit=` | Geocode and search |
-| POST | `/api/v1/vault/documents` | Multipart upload (`file`, optional `label`) |
-| GET | `/api/v1/vault/documents` | List own documents |
-| GET | `/api/v1/vault/documents/:id/access?download=1` | Short-lived signed URL |
-| DELETE | `/api/v1/vault/documents/:id` | Delete own document |
-| POST | `/api/v1/icare/chat` | `{ message, language, history }` |
-| GET | `/api/v1/icare/status` | AI availability |
-
-The AI service exposes `GET /health` and `POST /chat`; both require the `x-internal-token` header and are not publicly exposed.
-
-## Supabase
-
-The app works in two modes:
-
-1. **Metadata mode (current).** No SQL tables are required. Profile fields are stored in Supabase Auth `user_metadata`; the vault lists objects from private Storage. This is why the app is fully usable on the current project, where the tables have not been created.
-2. **Database mode.** Apply `supabase/migrations/0001_init.sql` in the Supabase SQL editor (or `supabase db push`). It creates:
-   - `profiles` (one row per auth user, RLS owner-only, auto-created by trigger)
-   - `medical_documents` (metadata only; binaries stay in Storage)
-   - optional `ai_conversations` / `ai_messages` tables (unused by the MVP)
-   - the private `medical-records-private` bucket (25 MB, MIME allow-list) and owner-scoped storage policies
-
-Because the API uses the service-role key, it enforces ownership explicitly by user id; RLS is defense-in-depth for any direct client access.
-
-## Google Maps and OpenStreetMap
-
-- The provided server key is referer-restricted and Google Places API (New) currently returns `403 PERMISSION_DENIED`, so hospital search automatically falls back to OpenStreetMap. This is expected and handled gracefully.
-- The browser map uses OpenStreetMap tiles because `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
-- To enable Google: create a **browser-restricted** key with Maps JavaScript API + Places API (New), set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`; use a **server** key with Places API (New) for `GOOGLE_MAPS_SERVER_API_KEY`. No code change is needed — the provider already prefers Google and falls back to OSM.
-- OSM data can be incomplete. The UI never claims live bed availability or clinical capacity.
-
-## Security notes
-
-- Supabase JWT is verified on every protected API route; identity is derived from the verified token, never from request body ids.
-- Vault objects use `{userId}/...` paths and short-lived signed URLs (60 seconds).
-- The FastAPI service requires a shared internal token and is not exposed to the browser.
-- The Gemini key and Supabase service-role key never enter the client bundle.
-- CORS is restricted by `CORS_ORIGINS`; the browser normally uses the same-origin `/backend` rewrite.
-- No automatic Vault → AI flow: documents are not sent to iCare AI.
-
-## Verification performed
-
-The running stack was exercised end to end:
-
-- Login page, sign-up page and protected-route redirect (307 → `/login?next=/dashboard`).
-- Demo sign-in in a real browser; Dashboard rendered with the user’s name and module cards.
-- Profile GET/PATCH (metadata persistence), invalid/missing token rejection (401).
-- Hospital search by coordinates and by place name; 20 real Mumbai results from OSM; interactive map markers and directions links.
-- Vault upload (201), list, signed access URL, byte-identical download, delete, and empty list afterwards.
-- Cross-user isolation: a second account could not list, read or delete the first account’s document (404).
-- Unsupported file type rejected (400).
-- iCare AI chat returned a Gemini response in the UI (model `gemini-flash-lite-latest`) and via the API.
-- Next.js `/backend/*` proxy POST/GET verified.
-
-Use `scripts/smoke-test.sh` for a quick non-destructive check (see below).
-
-## Scripts
-
-| Script | Purpose |
-| --- | --- |
-| `scripts/start-all.sh` | Start AI, API and web in the background; logs in `.run/` |
-| `scripts/stop-all.sh` | Stop the three services |
-| `scripts/check-health.sh` | Print AI/API/web health |
-| `scripts/smoke-test.sh` | Non-destructive API smoke test; needs `SMOKE_TOKEN` |
-
-```bash
+cd apps/ai-service && .venv/bin/python -m pytest -q
 SMOKE_TOKEN="<supabase-access-token>" bash scripts/smoke-test.sh
+bash scripts/test-intelligence.sh          # API-level source, search, provider and appointment checks
 ```
 
-## Known limitations
-
-- No public landing page — intentional product rule.
-- Chat history is ephemeral (in memory); refreshing clears the conversation.
-- OCR and AI report explanation (Phase 4B) are not implemented.
-- Google Places is currently unavailable with the supplied key; OSM fallback is used.
-- New sign-ups require email confirmation on the current Supabase project.
-- SQL tables are not applied yet; the app runs in metadata mode until the migration is run.
-- Profile avatar is a URL field, not a file upload.
-- There is no automated test suite; verification is scripted/manual (see above).
-
-## Phase plan mapping
-
-| Phase | Scope | Status |
-| --- | --- | --- |
-| 0 | Scope, repository, env templates, architecture | Done |
-| 1 | Authentication, route protection, JWT-protected API | Done |
-| 2 | App shell, Dashboard, Profile | Done |
-| 3 | Hospital Intelligence (location, list, map, directions) | Done (OSM fallback active) |
-| 4 | Medical Vault (private upload, metadata, signed access, delete) | Done |
-| 5 | iCare AI (chat UI, Gemini, safety, errors) | Done |
-| 6 | Integration, security, responsive QA, release docs | Done (manual/scripted QA) |
-
-## Troubleshooting
-
-- **`EADDRINUSE`** — a previous server is still bound. Use `bash scripts/stop-all.sh`; if needed, stop the `next-server` process shown by `ps -eo pid,cmd | grep next-server`.
-- **Hospital search returns OSM results** — expected while Google Places returns 403. See the Maps section.
-- **Gemini 503 / high demand** — the AI service retries and falls back across configured models; retry from the chat UI if needed.
-- **Sign-up cannot sign in** — confirm the email first (confirmation is enabled), or confirm the user in Supabase.
-- **Vault “table unavailable” debug logs** — expected in metadata mode; uploads still work through Storage.
+Demo accounts (dev only): `demo@medicare.ai` / `Medicare@123` and `demo2@medicare.ai` / `Medicare@123`. The local `.env` grants the demo account admin access for the admin workspace; remove `ADMIN_EMAILS` before production.

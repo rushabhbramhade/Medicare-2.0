@@ -1,13 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { safeWebsite } from '../hospital-utils';
 import { GeoPoint, HospitalResult, ProviderUnavailable } from '../types';
 import { haversine } from './google-places.provider';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
-const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
+const OVERPASS_ENDPOINTS = ['https://overpass-api.de/api/interpreter'];
 const USER_AGENT = 'MedicareAI/1.0 (patient healthcare app; support@medicare.ai)';
 
 interface CacheEntry<T> {
@@ -51,6 +49,10 @@ export class OsmProvider {
       lat: Number(first.lat),
       lng: Number(first.lon),
       label: first.display_name,
+      osmType: first.osm_type,
+      osmId: first.osm_id != null ? String(first.osm_id) : undefined,
+      category: first.category,
+      type: first.type,
     };
     this.write(key, point, 60 * 60 * 1000);
     return point;
@@ -94,9 +96,49 @@ export class OsmProvider {
       addressdetails: '1',
       'accept-language': this.language,
     });
-    const results = await this.fetchJson<any[]>(`${NOMINATIM}/lookup?${params}`, 12000);
-    if (!Array.isArray(results) || results.length === 0) return null;
-    return this.mapNominatim(results[0], originLat ?? Number(results[0].lat), originLng ?? Number(results[0].lon));
+    const [lookup, overpass] = await Promise.allSettled([
+      this.fetchJson<any[]>(`${NOMINATIM}/lookup?${params}`, 12000),
+      this.overpassElement(osmType, osmId),
+    ]);
+
+    const place = lookup.status === 'fulfilled' && Array.isArray(lookup.value) ? lookup.value[0] : null;
+    const extra = overpass.status === 'fulfilled' ? overpass.value : null;
+    if (!place && !extra) return null;
+    if (!place) return extra;
+    const mapped = this.mapNominatim(place, originLat ?? Number(place.lat), originLng ?? Number(place.lon));
+    return extra ? this.mergeHospital(mapped, extra) : mapped;
+  }
+
+  private async overpassElement(osmType: string, osmId: string): Promise<HospitalResult | null> {
+    const type = ['node', 'way', 'relation'].includes(osmType) ? osmType : 'node';
+    const query = `[out:json][timeout:5];${type}(${Number(osmId)});out center tags;`;
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const body = new URLSearchParams({ data: query });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT },
+          body: body.toString(),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const data = (await res.json()) as { elements?: any[] };
+        const element = data.elements?.[0];
+        if (element) {
+          const lat = element.lat ?? element.center?.lat;
+          const lng = element.lon ?? element.center?.lon;
+          if (typeof lat === 'number' && typeof lng === 'number') {
+            return this.mapOverpass(element, lat, lng);
+          }
+        }
+      } catch (err) {
+        this.logger.debug(`Overpass detail endpoint ${endpoint} failed: ${(err as Error).message}`);
+      }
+    }
+    return null;
   }
 
   private async nominatimPoi(lat: number, lng: number, radius: number, limit: number): Promise<HospitalResult[]> {
@@ -179,11 +221,11 @@ export class OsmProvider {
       address: displayName,
       lat,
       lng,
-      phone: tags.phone || tags['contact:phone'],
-      website: tags.website || tags['contact:website'],
+      ...this.tagDetails(tags),
       types: [place.type || 'hospital'].filter(Boolean),
       distanceMeters: Math.round(haversine(originLat, originLng, lat, lng)),
       source: 'openstreetmap',
+      retrievedAt: new Date().toISOString(),
     };
   }
 
@@ -192,20 +234,69 @@ export class OsmProvider {
     const lat = el.lat ?? el.center?.lat;
     const lng = el.lon ?? el.center?.lon;
     if (typeof lat !== 'number' || typeof lng !== 'number') return null;
-    const addressParts = [tags['addr:housenumber'], tags['addr:street'], tags['addr:city'], tags['addr:postcode']].filter(
-      Boolean,
-    );
+    const addressParts = [
+      tags['addr:housenumber'],
+      tags['addr:street'],
+      tags['addr:suburb'],
+      tags['addr:city'],
+      tags['addr:postcode'],
+    ].filter(Boolean);
     return {
       id: `osm:${el.type}:${el.id}`,
       name: tags.name || 'Unnamed hospital',
       address: addressParts.join(', ') || tags['addr:full'] || '',
       lat,
       lng,
-      phone: tags.phone || tags['contact:phone'],
-      website: tags.website || tags['contact:website'],
-      types: [tags.amenity || 'hospital'],
+      ...this.tagDetails(tags),
+      types: [tags.amenity || tags.healthcare || 'hospital'],
       distanceMeters: Math.round(haversine(originLat, originLng, lat, lng)),
       source: 'openstreetmap',
+      retrievedAt: new Date().toISOString(),
+    };
+  }
+
+  private tagDetails(tags: any): Pick<
+    HospitalResult,
+    'phone' | 'email' | 'website' | 'operator' | 'emergencyDepartment' | 'beds' | 'specialties' | 'openingHoursText'
+  > {
+    const emergency = String(tags.emergency ?? '').toLowerCase();
+    const emergencyDepartment = ['yes', 'true', '1', 'emergency'].includes(emergency)
+      ? true
+      : ['no', 'false', '0'].includes(emergency)
+        ? false
+        : undefined;
+    const beds = Number(tags.beds);
+    const specialties = String(tags['healthcare:speciality'] ?? tags.speciality ?? '')
+      .split(';')
+      .map((item) => item.trim().replace(/_/g, ' '))
+      .filter(Boolean);
+    return {
+      phone: tags.phone || tags['contact:phone'] || tags.mobile || tags['contact:mobile'] || tags['phone:mobile'],
+      email: tags.email || tags['contact:email'],
+      website: safeWebsite(tags.website || tags['contact:website']),
+      operator: tags.operator || undefined,
+      emergencyDepartment,
+      beds: Number.isFinite(beds) && beds > 0 ? beds : undefined,
+      specialties: specialties.length ? [...new Set(specialties)] : undefined,
+      openingHoursText:
+        typeof tags.opening_hours === 'string' && tags.opening_hours.trim() ? tags.opening_hours.trim() : undefined,
+    };
+  }
+
+  private mergeHospital(primary: HospitalResult, extra: HospitalResult): HospitalResult {
+    return {
+      ...primary,
+      name: primary.name || extra.name,
+      address: primary.address || extra.address,
+      phone: primary.phone || extra.phone,
+      email: primary.email || extra.email,
+      website: primary.website || extra.website,
+      operator: primary.operator || extra.operator,
+      emergencyDepartment: primary.emergencyDepartment ?? extra.emergencyDepartment,
+      beds: primary.beds ?? extra.beds,
+      specialties: primary.specialties?.length ? primary.specialties : extra.specialties,
+      openingHoursText: primary.openingHoursText || extra.openingHoursText,
+      types: [...new Set([...primary.types, ...extra.types])],
     };
   }
 

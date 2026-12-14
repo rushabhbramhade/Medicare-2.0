@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Building2, FolderLock, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
+import { Building2, FolderLock, Pill, ShieldCheck, Siren, Sparkles, Stethoscope, UserRound } from 'lucide-react';
 import { ModuleCard } from '@/components/module-card';
 import { Card } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api';
@@ -35,6 +35,27 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ModuleCard
+          href="/emergency"
+          icon={<Siren className="h-5 w-5" aria-hidden="true" />}
+          title="Emergency SOS"
+          description="Share an alert and location with a trusted helper, call 112, and open verified contacts."
+          cta="Open Emergency SOS"
+        />
+        <ModuleCard
+          href="/medicines"
+          icon={<Pill className="h-5 w-5" aria-hidden="true" />}
+          title="Medicine Intelligence"
+          description="Search connected medicine reference sources, scan a prescription, and manage your medication list."
+          cta="Explore medicines"
+        />
+        <ModuleCard
+          href="/doctors"
+          icon={<Stethoscope className="h-5 w-5" aria-hidden="true" />}
+          title="Doctor Intelligence"
+          description="Find participating providers and get a specialty suggestion."
+          cta="Find doctors"
+        />
         <ModuleCard
           href="/hospitals"
           icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
@@ -73,6 +94,10 @@ export default function DashboardPage() {
             <li className="flex items-start gap-2.5 text-body">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
               Search for hospitals near you and open directions.
+            </li>
+            <li className="flex items-start gap-2.5 text-body">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+              Set up an emergency helper and keep your medication list up to date.
             </li>
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">

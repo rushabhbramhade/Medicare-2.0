@@ -7,6 +7,7 @@ model fallback chain plus bounded retries for transient provider errors
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 
 import httpx
@@ -30,8 +31,9 @@ class GeminiError(Exception):
 
 
 class GeminiClient:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, api_key: str | None = None):
         self._settings = settings
+        self._api_key = api_key or settings.api_key
 
     async def generate(
         self,
@@ -40,7 +42,7 @@ class GeminiClient:
         history: list[dict[str, str]],
         message: str,
     ) -> tuple[str, str]:
-        if not self._settings.api_key:
+        if not self._api_key:
             raise GeminiError(
                 "The AI service is not configured with a Gemini API key.",
                 status_code=503,
@@ -63,6 +65,64 @@ class GeminiClient:
                 {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
             ],
         }
+
+        return await self._generate(body)
+
+    async def analyze_image(
+        self,
+        *,
+        system_prompt: str,
+        prompt: str,
+        image_bytes: bytes,
+        mime_type: str,
+    ) -> tuple[str, str]:
+        if not self._api_key:
+            raise GeminiError(
+                "The AI service is not configured with a Gemini API key.",
+                status_code=503,
+                code="not_configured",
+            )
+        if not image_bytes:
+            raise GeminiError("The image was empty.", status_code=422, code="invalid_request")
+
+        body = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {
+                            "inline_data": {
+                                "mime_type": mime_type or "image/png",
+                                "data": base64.b64encode(image_bytes).decode("ascii"),
+                            }
+                        },
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1,
+                "topP": 0.9,
+                "maxOutputTokens": 1400,
+                "responseMimeType": "application/json",
+            },
+            "safetySettings": [
+                {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
+                {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
+                {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
+                {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
+            ],
+        }
+        return await self._generate(body)
+
+    async def _generate(self, body: dict) -> tuple[str, str]:
+        if not self._api_key:
+            raise GeminiError(
+                "The AI service is not configured with a Gemini API key.",
+                status_code=503,
+                code="not_configured",
+            )
 
         last_error: GeminiError | None = None
         async with httpx.AsyncClient(timeout=self._settings.request_timeout_seconds) as client:
@@ -93,7 +153,7 @@ class GeminiClient:
         try:
             resp = await client.post(
                 url,
-                params={"key": self._settings.api_key},
+                params={"key": self._api_key},
                 json=body,
                 headers={"Content-Type": "application/json"},
             )
@@ -120,7 +180,20 @@ class GeminiClient:
                 code="provider_error",
             )
 
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise GeminiError(
+                "The AI provider returned an unreadable response.",
+                status_code=502,
+                code="provider_error",
+            ) from exc
+        if not isinstance(data, dict):
+            raise GeminiError(
+                "The AI provider returned an unexpected response.",
+                status_code=502,
+                code="provider_error",
+            )
         return self._extract_text(data)
 
     @staticmethod

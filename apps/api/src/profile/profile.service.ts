@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { RolesService } from '../common/roles.service';
 import { SupabaseService } from '../common/supabase.service';
 import { AuthenticatedUser } from '../common/types';
 import { UpdateProfileDto } from './profile.dto';
@@ -14,6 +15,7 @@ export interface ProfileView {
   createdAt: string | null;
   updatedAt: string | null;
   source: 'database' | 'metadata';
+  roles: { isAdmin: boolean; isDoctor: boolean };
 }
 
 const LANGS = new Set(['en', 'hi', 'mr']);
@@ -22,7 +24,10 @@ const LANGS = new Set(['en', 'hi', 'mr']);
 export class ProfileService {
   private readonly logger = new Logger(ProfileService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly roles: RolesService,
+  ) {}
 
   async get(user: AuthenticatedUser): Promise<ProfileView> {
     const { data, error } = await this.supabase.admin
@@ -43,6 +48,7 @@ export class ProfileService {
         createdAt: data.created_at ?? null,
         updatedAt: data.updated_at ?? null,
         source: 'database',
+        roles: this.roleView(user),
       };
     }
 
@@ -92,7 +98,12 @@ export class ProfileService {
       createdAt: this.str(meta.created_at) || null,
       updatedAt: this.str(meta.updated_at) || null,
       source: 'metadata',
+      roles: this.roleView(user),
     };
+  }
+
+  private roleView(user: AuthenticatedUser) {
+    return { isAdmin: this.roles.isAdmin(user), isDoctor: this.roles.isDoctor(user) };
   }
 
   private str(value: unknown): string {

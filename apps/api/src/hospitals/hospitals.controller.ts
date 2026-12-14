@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../common/auth.guard';
-import { SearchHospitalsDto } from './hospitals.dto';
+import { DetailsQueryDto, SearchHospitalsDto } from './hospitals.dto';
 import { HospitalsService } from './hospitals.service';
 
 @Controller('api/v1/hospitals')
@@ -14,7 +14,7 @@ export class HospitalsController {
   }
 
   @Get(':placeId')
-  details(@Param('placeId') placeId: string) {
-    return this.hospitals.details(placeId);
+  details(@Param('placeId') placeId: string, @Query() query: DetailsQueryDto) {
+    return this.hospitals.details(placeId, query.lat, query.lng);
   }
 }
