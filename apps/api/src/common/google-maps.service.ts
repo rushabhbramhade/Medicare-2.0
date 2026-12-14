@@ -45,6 +45,77 @@ export class GoogleMapsService {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${latitude},${longitude}`)}`;
   }
 
+  async geocodeAddress(address: string): Promise<{ latitude: number; longitude: number; formattedAddress: string } | null> {
+    if (!this.key) return null;
+    const query = address.trim();
+    if (!query) return null;
+    const referer = this.config.get<string>('GOOGLE_MAPS_REFERER')?.trim();
+    try {
+      const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+      url.searchParams.set('address', query);
+      url.searchParams.set('key', this.key);
+      url.searchParams.set('language', this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en');
+      url.searchParams.set('region', this.config.get<string>('GOOGLE_MAPS_REGION') || 'IN');
+      const response = await fetch(url, {
+        headers: referer ? { Referer: referer } : {},
+        signal: AbortSignal.timeout(7000),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+          }>;
+        };
+        const first = data.results?.[0];
+        const latitude = first?.geometry?.location?.lat;
+        const longitude = first?.geometry?.location?.lng;
+        if (latitude != null && longitude != null) {
+          return { latitude, longitude, formattedAddress: first?.formatted_address || query };
+        }
+      }
+    } catch (error) {
+      this.logger.warn(`Geocoding API unavailable, trying Places text search: ${(error as Error).message}`);
+    }
+    return this.geocodeWithPlaces(query);
+  }
+
+  private async geocodeWithPlaces(query: string): Promise<{ latitude: number; longitude: number; formattedAddress: string } | null> {
+    try {
+      const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': this.key,
+          'X-Goog-FieldMask': 'places.id,places.formattedAddress,places.location',
+          ...(this.config.get<string>('GOOGLE_MAPS_REFERER')?.trim()
+            ? { Referer: this.config.get<string>('GOOGLE_MAPS_REFERER')!.trim() }
+            : {}),
+        },
+        body: JSON.stringify({
+          textQuery: query,
+          maxResultCount: 1,
+          languageCode: this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en',
+          regionCode: this.config.get<string>('GOOGLE_MAPS_REGION') || 'IN',
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as {
+        places?: Array<{ formattedAddress?: string; location?: { latitude?: number; longitude?: number } }>;
+      };
+      const first = data.places?.[0];
+      const latitude = first?.location?.latitude;
+      const longitude = first?.location?.longitude;
+      if (latitude == null || longitude == null) return null;
+      return { latitude, longitude, formattedAddress: first?.formattedAddress || query };
+    } catch (error) {
+      this.logger.warn(`Places text geocoding unavailable: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
   async reverseGeocode(latitude: number, longitude: number): Promise<string | null> {
     if (!this.key) return null;
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
@@ -53,22 +124,80 @@ export class GoogleMapsService {
     url.searchParams.set('language', this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en');
     url.searchParams.set('region', this.config.get<string>('GOOGLE_MAPS_REGION') || 'IN');
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(7000) });
-      if (!response.ok) return null;
-      const data = (await response.json()) as { results?: Array<{ formatted_address?: string }> };
-      return data.results?.[0]?.formatted_address ?? null;
+      const response = await fetch(url, {
+        headers: {
+          ...(this.config.get<string>('GOOGLE_MAPS_REFERER')?.trim()
+            ? { Referer: this.config.get<string>('GOOGLE_MAPS_REFERER')!.trim() }
+            : {}),
+        },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!response.ok) return this.reverseGeocodeWithPlaces(latitude, longitude);
+      const data = (await response.json()) as {
+        status?: string;
+        results?: Array<{ formatted_address?: string }>;
+      };
+      return data.results?.[0]?.formatted_address ?? (await this.reverseGeocodeWithPlaces(latitude, longitude));
     } catch (error) {
       this.logger.warn(`Reverse geocoding unavailable: ${(error as Error).message}`);
+      return this.reverseGeocodeWithPlaces(latitude, longitude);
+    }
+  }
+
+  private async reverseGeocodeWithPlaces(latitude: number, longitude: number): Promise<string | null> {
+    try {
+      const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': this.key,
+          'X-Goog-FieldMask': 'places.formattedAddress,places.displayName,places.types',
+          ...(this.config.get<string>('GOOGLE_MAPS_REFERER')?.trim()
+            ? { Referer: this.config.get<string>('GOOGLE_MAPS_REFERER')!.trim() }
+            : {}),
+        },
+        body: JSON.stringify({
+          includedTypes: ['locality'],
+          maxResultCount: 1,
+          languageCode: this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en',
+          regionCode: this.config.get<string>('GOOGLE_MAPS_REGION') || 'IN',
+          locationRestriction: {
+            circle: {
+              center: { latitude, longitude },
+              radius: 1000,
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as {
+        places?: Array<{ formattedAddress?: string; displayName?: { text?: string } }>;
+      };
+      const place = data.places?.[0];
+      return place?.formattedAddress || place?.displayName?.text || null;
+    } catch (error) {
+      this.logger.warn(`Places locality fallback unavailable: ${(error as Error).message}`);
       return null;
     }
   }
 
-  nearbyHospitals(latitude: number, longitude: number, radiusMeters = 5000): Promise<PlaceLookup> {
-    return this.nearby(latitude, longitude, radiusMeters, 'hospital', 'hospitals');
+  nearbyHospitals(
+    latitude: number,
+    longitude: number,
+    radiusMeters = 5000,
+    options: { maxResults?: number; includePhone?: boolean } = {},
+  ): Promise<PlaceLookup> {
+    return this.nearby(latitude, longitude, radiusMeters, 'hospital', 'hospitals', options);
   }
 
-  nearbyPharmacies(latitude: number, longitude: number, radiusMeters = 4000): Promise<PlaceLookup> {
-    return this.nearby(latitude, longitude, radiusMeters, 'pharmacy', 'pharmacies');
+  nearbyPharmacies(
+    latitude: number,
+    longitude: number,
+    radiusMeters = 4000,
+    options: { maxResults?: number; includePhone?: boolean } = {},
+  ): Promise<PlaceLookup> {
+    return this.nearby(latitude, longitude, radiusMeters, 'pharmacy', 'pharmacies', options);
   }
 
   async searchTextPlaces(
@@ -153,7 +282,10 @@ export class GoogleMapsService {
     radiusMeters: number,
     includedType: 'hospital' | 'pharmacy',
     field: 'hospitals' | 'pharmacies',
+    options: { maxResults?: number; includePhone?: boolean } = {},
   ): Promise<PlaceLookup> {
+    const maxResults = Math.min(Math.max(options.maxResults ?? 12, 1), 20);
+    const includePhone = options.includePhone !== false;
     if (!this.key) {
       return {
         available: false,
@@ -162,7 +294,7 @@ export class GoogleMapsService {
         message: 'Google Maps is not configured. Use the Google Maps link or call emergency services.',
       } as PlaceLookup;
     }
-    const cacheKey = `${includedType}:${latitude.toFixed(3)}:${longitude.toFixed(3)}:${radiusMeters}`;
+    const cacheKey = `${includedType}:${latitude.toFixed(3)}:${longitude.toFixed(3)}:${radiusMeters}:${maxResults}:${includePhone}`;
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expires > Date.now()) return cached.value;
 
@@ -173,8 +305,15 @@ export class GoogleMapsService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Goog-FieldMask':
-            'places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.internationalPhoneNumber,places.googleMapsUri,places.types',
+          'X-Goog-FieldMask': [
+            'places.id',
+            'places.displayName',
+            'places.formattedAddress',
+            'places.location',
+            ...(includePhone ? ['places.nationalPhoneNumber', 'places.internationalPhoneNumber'] : []),
+            'places.googleMapsUri',
+            'places.types',
+          ].join(','),
           'X-Goog-Api-Key': this.key,
           ...(this.config.get<string>('GOOGLE_MAPS_REFERER')?.trim()
             ? { Referer: this.config.get<string>('GOOGLE_MAPS_REFERER')!.trim() }
@@ -182,7 +321,7 @@ export class GoogleMapsService {
         },
         body: JSON.stringify({
           includedTypes: [includedType],
-          maxResultCount: 12,
+          maxResultCount: maxResults,
           languageCode: this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en',
           regionCode: this.config.get<string>('GOOGLE_MAPS_REGION') || 'IN',
           locationRestriction: {
@@ -223,7 +362,7 @@ export class GoogleMapsService {
         address: place.formattedAddress || '',
         latitude: place.location?.latitude ?? null,
         longitude: place.location?.longitude ?? null,
-        phone: place.internationalPhoneNumber || place.nationalPhoneNumber || null,
+        phone: includePhone ? place.internationalPhoneNumber || place.nationalPhoneNumber || null : null,
         mapsUrl:
           place.googleMapsUri ||
           (place.location?.latitude != null && place.location?.longitude != null

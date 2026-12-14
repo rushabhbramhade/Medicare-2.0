@@ -37,7 +37,7 @@ export class CompareMedicinesDto {
 }
 
 export class CreateUserMedicineDto {
-  @IsOptional() @IsString() @MaxLength(120) medicineId?: string;
+  @IsOptional() @IsString() @MaxLength(4096) medicineId?: string;
   @IsString() @MinLength(1) @MaxLength(160) name!: string;
   @IsOptional() @IsString() @MaxLength(160) genericName?: string;
   @IsOptional() @IsString() @MaxLength(80) strength?: string;
@@ -61,7 +61,7 @@ export class UpdateUserMedicineDto {
 }
 
 export class ConfirmedMedicineDto {
-  @IsOptional() @IsString() @MaxLength(120) medicineId?: string;
+  @IsOptional() @IsString() @MaxLength(4096) medicineId?: string;
   @IsString() @MinLength(1) @MaxLength(160) name!: string;
   @IsOptional() @IsString() @MaxLength(160) genericName?: string;
   @IsOptional() @IsString() @MaxLength(80) strength?: string;

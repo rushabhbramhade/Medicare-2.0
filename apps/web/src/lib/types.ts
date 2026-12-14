@@ -192,13 +192,32 @@ export interface ProfileRoles {
   isDoctor: boolean;
 }
 
+export type EmergencySmsStatus =
+  | 'PENDING'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'PROVIDER_ACCEPTED'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'UNDELIVERED'
+  | 'DELIVERY_DELAYED'
+  | 'DRY_RUN'
+  | 'BLOCKED_BY_TEST_LIMIT'
+  | 'BLOCKED_BY_SEGMENT_LIMIT'
+  | 'FAILED_TEMPORARY'
+  | 'FAILED_PERMANENT'
+  | 'FAILED_CONFIGURATION'
+  | 'UNKNOWN'
+  | 'RETRY_PENDING'
+  | 'CANCELLED'
+  | 'NOT_CONFIGURED';
+
 export interface EmergencyProfile {
   userId: string;
   patientName: string;
   patientPhone: string;
   helperName: string;
   helperPhone: string;
-  helperWhatsApp: string;
   relationship: string;
   consentConfirmed: boolean;
   consentConfirmedAt: string | null;
@@ -207,12 +226,58 @@ export interface EmergencyProfile {
   updatedAt: string;
 }
 
+export interface EmergencySmsProviderStatus {
+  provider: string;
+  sdk: string;
+  enabled: boolean;
+  configured: boolean;
+  testMode: boolean;
+  dryRun: boolean;
+  senderMasked: string;
+  accountSidSuffix: string | null;
+  dailyCount: number;
+  dailyCap: number;
+  allowlistConfigured: boolean;
+  allowlistCount: number;
+  statusCallbackConfigured: boolean;
+  maxSegments: number;
+  maxPerSos?: number;
+  message: string;
+}
+
 export interface EmergencyProfileResponse {
   profile: EmergencyProfile | null;
-  pushConfigured: boolean;
-  helperPushEnabled: boolean;
-  devices: number;
+  smsStatus: EmergencySmsProviderStatus;
+  helperSmsReady: boolean;
+  ownerPhoneConfigured: boolean;
+  ownerPhoneMasked: string | null;
   disclaimer: string;
+}
+
+export interface EmergencyNotification {
+  id: string;
+  eventId: string;
+  recipientUserId: string | null;
+  recipientPhoneMasked: string | null;
+  channel: 'SMS';
+  providerName: string;
+  templateKey: string | null;
+  providerMessageId: string | null;
+  providerBatchId: string | null;
+  providerReference: string | null;
+  providerStatus: string | null;
+  status: EmergencySmsStatus;
+  deduplicationKey: string;
+  attemptCount: number;
+  lastAttemptAt: string | null;
+  acceptedAt: string | null;
+  deliveredAt: string | null;
+  failedAt: string | null;
+  errorCode: string | null;
+  errorMessageSafe: string | null;
+  message: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface EmergencyEvent {
@@ -223,9 +288,8 @@ export interface EmergencyEvent {
   patientPhone: string;
   helperName: string;
   helperPhone: string;
-  helperWhatsApp: string;
-  status: 'ACTIVE' | 'CANCELLED' | 'CLOSED';
-  locationStatus: 'CAPTURED' | 'UNAVAILABLE' | 'MANUAL';
+  status: 'CREATED' | 'LOCATION_PENDING' | 'ACTIVE' | 'CANCELLED' | 'CLOSED';
+  locationStatus: 'PENDING' | 'CAPTURED' | 'UNAVAILABLE' | 'MANUAL';
   latitude: number | null;
   longitude: number | null;
   accuracyMeters: number | null;
@@ -233,8 +297,28 @@ export interface EmergencyEvent {
   locationSource: string | null;
   formattedAddress: string | null;
   googleMapsUrl: string | null;
+  nearestHospitalPlaceId: string | null;
+  nearestHospitalName: string | null;
+  nearestHospitalAddress: string | null;
+  nearestHospitalPhone: string | null;
+  nearestHospitalMapsUrl: string | null;
+  nearestHospitalDistanceMeters: number | null;
+  ambulanceServiceId: string | null;
+  ambulanceName: string | null;
+  ambulancePhone: string | null;
+  ambulanceLastVerifiedAt: string | null;
+  smsStatus: EmergencySmsStatus;
+  smsStatusMessage: string;
+  smsTemplateKey: string | null;
+  smsProviderMessageId: string | null;
+  smsProviderBatchId: string | null;
+  smsAcceptedAt: string | null;
+  smsDeliveredAt: string | null;
+  helperMessage?: string;
   notificationStatus: string;
   notificationMessage: string;
+  cancellationSmsStatus: EmergencySmsStatus | 'NOT_REQUESTED';
+  cancellationSmsMessage: string;
   cancelledAt: string | null;
   cancelledReason: string | null;
   createdAt: string;
@@ -242,6 +326,8 @@ export interface EmergencyEvent {
   shareToken?: string;
   helperUrl?: string;
   idempotent?: boolean;
+  message?: string;
+  notifications?: EmergencyNotification[];
 }
 
 export interface EmergencyEventList {
@@ -285,6 +371,8 @@ export interface AmbulanceService {
   isDemo: boolean;
   sourceUrl: string | null;
   notes: string;
+  isFresh?: boolean;
+  isStale?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -293,6 +381,21 @@ export interface AmbulanceList {
   items: AmbulanceService[];
   verifiedOnly?: boolean;
   disclaimer?: string;
+}
+
+export interface EmergencyProviderStatus {
+  featureEnabled: boolean;
+  sms: EmergencySmsProviderStatus;
+  google: {
+    configured: boolean;
+    phoneFieldsEnabled: boolean;
+    radiusMeters: number;
+    maxResults: number;
+  };
+  lastSmsRequestAt: string | null;
+  lastSmsStatus: string | null;
+  lastSmsError: string | null;
+  enrichmentDeadlineMs: number;
 }
 
 export interface SharedEmergencyEvent {
@@ -308,11 +411,55 @@ export interface SharedEmergencyEvent {
   locationCapturedAt: string | null;
   formattedAddress: string | null;
   googleMapsUrl: string | null;
+  nearestHospitalName: string | null;
+  nearestHospitalAddress: string | null;
+  nearestHospitalPhone: string | null;
+  nearestHospitalMapsUrl: string | null;
+  nearestHospitalDistanceMeters: number | null;
+  ambulanceName: string | null;
+  ambulancePhone: string | null;
+  ambulanceLastVerifiedAt: string | null;
   createdAt: string;
   cancelledAt: string | null;
+  smsStatus: string;
+  smsStatusMessage: string;
+  helperMessage?: string;
   notificationStatus: string;
   notificationMessage: string;
   expiresAt: string;
+  disclaimer: string;
+}
+
+export interface HelperEmergencyIncident {
+  id: string;
+  publicId: string;
+  status: string;
+  patientName: string;
+  patientPhone: string | null;
+  helperName: string;
+  locationStatus: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters: number | null;
+  locationCapturedAt: string | null;
+  formattedAddress: string | null;
+  googleMapsUrl: string | null;
+  nearestHospitalPlaceId: string | null;
+  nearestHospitalName: string | null;
+  nearestHospitalAddress: string | null;
+  nearestHospitalPhone: string | null;
+  nearestHospitalMapsUrl: string | null;
+  nearestHospitalDistanceMeters: number | null;
+  ambulanceName: string | null;
+  ambulancePhone: string | null;
+  ambulanceLastVerifiedAt: string | null;
+  smsStatus: string;
+  smsStatusMessage: string;
+  helperMessage?: string;
+  notificationStatus: string;
+  notificationMessage: string;
+  createdAt: string;
+  cancelledAt: string | null;
   disclaimer: string;
 }
 
@@ -648,6 +795,47 @@ export interface SpecialtyRecommendationResponse {
   model: string | null;
 }
 
+
+
+export interface Appointment {
+  id: string;
+  publicId: string;
+  patientId: string;
+  patientName: string;
+  patientEmail: string;
+  patientPhone: string;
+  doctorId: string;
+  doctorName: string;
+  clinicId: string;
+  clinicName: string;
+  availabilityId: string;
+  startAt: string;
+  endAt: string;
+  consultationType: 'in_person' | 'video';
+  patientNote: string;
+  status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+  decisionAt: string | null;
+  decisionBy: string | null;
+  decisionReason: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  notificationStatus: string;
+  clinicTimezone?: string | null;
+}
+
+export interface AppointmentList {
+  items: Appointment[];
+  disclaimer?: string;
+}
+
+export interface AppointmentCreateResponse {
+  appointment: Appointment;
+  message: string;
+  emailStatus: string;
+  idempotent?: boolean;
+}
 
 export interface AdminDoctor extends DoctorSummary {
   registrationNumberMasked: string | null;

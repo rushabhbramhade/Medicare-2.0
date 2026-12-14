@@ -24,7 +24,13 @@ function normalizePhone(value: unknown): string {
   return compact;
 }
 
-const PHONE = /^\+?[1-9]\d{6,15}$/;
+const PHONE = /^\+[1-9]\d{6,15}$/;
+
+export class GeocodeLocationDto {
+  @IsString()
+  @MaxLength(200)
+  query!: string;
+}
 
 export class EmergencyProfileDto {
   @IsString()
@@ -34,11 +40,6 @@ export class EmergencyProfileDto {
   @Transform(({ value }) => normalizePhone(value))
   @Matches(PHONE, { message: 'Enter a valid helper phone number, for example +919876543210.' })
   helperPhone!: string;
-
-  @IsOptional()
-  @Transform(({ value }) => normalizePhone(value))
-  @Matches(PHONE, { message: 'Enter a valid WhatsApp number or leave it blank.' })
-  helperWhatsApp?: string;
 
   @IsOptional()
   @IsString()
@@ -80,6 +81,11 @@ export class EmergencyLocationDto {
   @IsString()
   @MaxLength(40)
   source?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  formattedAddress?: string;
 }
 
 export class CreateEmergencyEventDto {
@@ -87,6 +93,14 @@ export class CreateEmergencyEventDto {
   @ValidateNested()
   @Type(() => EmergencyLocationDto)
   location?: EmergencyLocationDto;
+
+  @IsOptional()
+  @IsBoolean()
+  reactivate?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  locationUnavailable?: boolean;
 }
 
 export class CancelEmergencyEventDto {
@@ -94,23 +108,6 @@ export class CancelEmergencyEventDto {
   @IsString()
   @MaxLength(300)
   reason?: string;
-}
-
-export class RegisterDeviceDto {
-  @IsIn(['web', 'android', 'ios'])
-  platform!: 'web' | 'android' | 'ios';
-
-  @IsString()
-  @MaxLength(4096)
-  registrationId!: string;
-
-  @IsBoolean()
-  notificationsEnabled!: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  deviceLabel?: string;
 }
 
 export class AmbulanceDto {

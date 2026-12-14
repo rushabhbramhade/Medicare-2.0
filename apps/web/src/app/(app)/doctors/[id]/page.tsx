@@ -6,18 +6,25 @@ import { useParams } from 'next/navigation';
 import {
   ArrowLeft,
   BadgeCheck,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
   ExternalLink,
   MapPin,
   Phone,
   Scale,
   Stethoscope,
+  Video,
 } from 'lucide-react';
 import { HospitalMap } from '@/components/hospital-map';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { apiFetch, ApiError } from '@/lib/api';
 import type {
+  AppointmentCreateResponse,
+  AvailabilitySlot,
   DoctorDetailResponse,
   DoctorSummary,
   HospitalResult,
@@ -39,6 +46,12 @@ export default function DoctorProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedClinic, setSelectedClinic] = useState<string | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);
+  const [note, setNote] = useState('');
+  const [booking, setBooking] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [bookingResult, setBookingResult] = useState<AppointmentCreateResponse | null>(null);
+  const [showAllSlots, setShowAllSlots] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -58,6 +71,59 @@ export default function DoctorProfilePage() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const slotsByDate = useMemo(() => {
+    const grouped = new Map<string, AvailabilitySlot[]>();
+    for (const slot of data?.availability ?? []) {
+      const key = slot.startAt.slice(0, 10);
+      grouped.set(key, [...(grouped.get(key) ?? []), slot]);
+    }
+    return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [data]);
+
+  async function requestAppointment() {
+    if (!selectedSlot || !data) return;
+    setBooking(true);
+    setBookingError('');
+    setBookingResult(null);
+    try {
+      const result = await apiFetch<AppointmentCreateResponse>('/appointments', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({
+          doctorId: data.doctor.id,
+          clinicId: selectedSlot.clinicId,
+          availabilityId: selectedSlot.id,
+          consultationType: selectedSlot.consultationType,
+          patientNote: note.trim(),
+        }),
+      });
+      setBookingResult(result);
+      setSelectedSlot(null);
+      setNote('');
+      await load();
+    } catch (err) {
+      setBookingError(err instanceof ApiError ? err.message : 'The appointment request could not be created.');
+    } finally {
+      setBooking(false);
+    }
+  }
+
+  function slotDate(value: string): string {
+    try {
+      return new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: data?.clinicTimezone || 'Asia/Kolkata' }).format(new Date(value));
+    } catch {
+      return value.slice(0, 10);
+    }
+  }
+
+  function slotTime(value: string): string {
+    try {
+      return new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: data?.clinicTimezone || 'Asia/Kolkata' }).format(new Date(value));
+    } catch {
+      return value;
+    }
+  }
 
   const mapResults: HospitalResult[] = useMemo(
     () =>
@@ -160,6 +226,63 @@ export default function DoctorProfilePage() {
         </div>
 
         <div className="space-y-4">
+          <Card className="p-5">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-teal" />
+              <h2 className="text-base font-semibold text-navy">Request an appointment</h2>
+            </div>
+            <p className="mt-1 text-sm text-muted">A request is pending until the doctor accepts it. The clinic is not notified by SMS here.</p>
+            {bookingResult ? (
+              <Alert variant="success" className="mt-3" title="Request received">
+                {bookingResult.message} Booking reference: {bookingResult.appointment.publicId}.
+                <Link href="/doctors" className="mt-2 block font-semibold text-teal">Back to doctors</Link>
+              </Alert>
+            ) : null}
+            {bookingError ? <Alert variant="error" className="mt-3" title="Booking issue">{bookingError}</Alert> : null}
+            {slotsByDate.length ? (
+              <div className="mt-3 space-y-3">
+                {(showAllSlots ? slotsByDate : slotsByDate.slice(0, 5)).map(([date, slots]) => (
+                  <div key={date}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted">{slotDate(slots[0].startAt)}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {slots.map((slot) => (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => { setSelectedSlot(slot); setBookingResult(null); }}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${selectedSlot?.id === slot.id ? 'border-teal bg-teal text-white' : 'border-border bg-white text-navy hover:bg-page'}`}
+                        >
+                          {slotTime(slot.startAt)} · {slot.consultationType === 'video' ? 'Video' : 'In person'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {slotsByDate.length > 5 ? (
+                  <button type="button" onClick={() => setShowAllSlots((value) => !value)} className="text-xs font-semibold text-teal">
+                    {showAllSlots ? 'Show fewer days' : `Show all ${slotsByDate.length} available days`}
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-3 rounded-lg border border-dashed border-border p-3 text-sm text-muted">No published slots are available right now. Contact the clinic directly.</p>
+            )}
+            {selectedSlot ? (
+              <div className="mt-4 rounded-lg border border-teal/30 bg-teal-soft/30 p-3">
+                <p className="text-sm font-semibold text-navy">{slotDate(selectedSlot.startAt)} at {slotTime(selectedSlot.startAt)}</p>
+                <p className="mt-1 text-xs text-muted">{selectedSlot.consultationType === 'video' ? <span className="inline-flex items-center gap-1"><Video className="h-3 w-3" /> Video consultation</span> : <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> In-person consultation</span>}</p>
+                <label className="mt-2 block text-xs font-semibold text-muted">
+                  Note for the doctor (optional)
+                  <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-lg border border-border bg-white px-2.5 py-2 text-sm font-normal text-body" />
+                </label>
+                <Button className="mt-2" onClick={requestAppointment} loading={booking}>
+                  <CheckCircle2 className="h-4 w-4" /> Request this slot
+                </Button>
+              </div>
+            ) : null}
+            <div className="mt-3 flex items-center gap-2 text-xs text-muted"><Clock className="h-3.5 w-3.5" /> Times shown in {data.clinicTimezone || 'Asia/Kolkata'}.</div>
+          </Card>
+
           <Card className="p-5">
             <div className="flex items-center gap-2">
               <BadgeCheck className="h-5 w-5 text-teal" />

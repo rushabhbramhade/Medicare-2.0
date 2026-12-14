@@ -136,7 +136,7 @@ export default function DoctorsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Find the right doctor"
-        description="Search Medicare participating providers by name, specialty, language, system of medicine or city. Public Google Maps listings are shown separately and are never presented as verified providers."
+        description="Search Medicare participating providers by name, specialty or city. Public Google Maps listings are shown separately and are never presented as verified providers."
       />
 
       <Card className="p-5">
@@ -159,7 +159,7 @@ export default function DoctorsPage() {
           <input value={city} onChange={(event) => setCity(event.target.value)} placeholder="City or area" aria-label="City" className="rounded-lg border border-border bg-white px-3 py-2.5 text-sm" />
           <Button type="submit" loading={loading}>Search</Button>
         </form>
-        <p className="mt-3 text-xs text-muted">Results include provider-submitted profiles only. A verified badge records a credential check; it is not a guarantee of care.</p>
+        <p className="mt-3 text-xs text-muted">Results include provider-submitted and clearly labeled demo profiles. A verified badge records a credential check; it is not a guarantee of care.</p>
       </Card>
 
       <Card className="border-teal/30 bg-teal-soft/30 p-5">
@@ -185,7 +185,7 @@ export default function DoctorsPage() {
                       <p className="text-sm font-semibold text-navy">{suggestion.name}</p>
                       <p className="text-xs text-muted">{suggestion.reason}</p>
                     </div>
-                    <Button variant="secondary" onClick={() => { setSpecialty(suggestion.specialtyId); void search({ specialty: suggestion.specialtyId }); }}>Find doctors</Button>
+                    <Button variant="secondary" onClick={() => { setQ(''); setSpecialty(suggestion.specialtyId); void search({ q: '', specialty: suggestion.specialtyId }); }}>Find doctors</Button>
                   </div>
                 ))}
                 <p className="text-xs text-muted">{recommendation.disclaimer} Source: {recommendation.provider}.</p>

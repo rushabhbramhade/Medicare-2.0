@@ -77,7 +77,7 @@ create policy "emergency_events_owner" on public.emergency_events
 create table if not exists public.emergency_notifications (
   id          uuid primary key default gen_random_uuid(),
   event_id    uuid not null references public.emergency_events(id) on delete cascade,
-  channel     text not null check (channel in ('FCM','WHATSAPP','SMS')),
+  channel     text not null check (channel in ('SMS')),
   status      text not null,
   detail      text,
   created_at  timestamptz not null default now()

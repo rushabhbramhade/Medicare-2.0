@@ -6,6 +6,7 @@ import {
   CancelEmergencyEventDto,
   CreateEmergencyEventDto,
   EmergencyProfileDto,
+  GeocodeLocationDto,
 } from './emergency.dto';
 import { EmergencyService } from './emergency.service';
 
@@ -24,6 +25,16 @@ export class EmergencyController {
     return this.emergency.saveProfile(user, dto);
   }
 
+  @Post('geocode')
+  geocode(@Body() dto: GeocodeLocationDto) {
+    return this.emergency.geocodeLocation(dto.query);
+  }
+
+  @Get('sms-status')
+  smsStatus() {
+    return this.emergency.getSmsStatus();
+  }
+
   @Post('events')
   createEvent(
     @CurrentUser() user: AuthenticatedUser,
@@ -31,6 +42,11 @@ export class EmergencyController {
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     return this.emergency.createEvent(user, dto, idempotencyKey);
+  }
+
+  @Post('events/:id/retry-sms')
+  retrySms(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.emergency.retrySms(user, id);
   }
 
   @Get('events')
@@ -41,6 +57,11 @@ export class EmergencyController {
   @Get('events/:id')
   getEvent(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.emergency.getEvent(user, id);
+  }
+
+  @Get('incidents/:id')
+  getIncident(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.emergency.getIncident(user, id);
   }
 
   @Post('events/:id/cancel')

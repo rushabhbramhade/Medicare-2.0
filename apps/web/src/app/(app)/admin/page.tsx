@@ -2,15 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Ambulance, CheckCircle2, ClipboardList, ShieldCheck, Stethoscope, XCircle } from 'lucide-react';
+import { Ambulance, CheckCircle2, ClipboardList, MessageSquare, ShieldCheck, Stethoscope, XCircle } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { apiFetch, ApiError } from '@/lib/api';
-import type { AdminDoctor, AdminDoctorList, AmbulanceList, AmbulanceService, AuditList, Profile } from '@/lib/types';
+import type { AdminDoctor, AdminDoctorList, AmbulanceList, AmbulanceService, AuditList, EmergencyProviderStatus, Profile } from '@/lib/types';
 
-type Tab = 'queue' | 'doctors' | 'ambulances' | 'audit';
+type Tab = 'queue' | 'doctors' | 'ambulances' | 'providers' | 'audit';
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return 'Not recorded';
@@ -28,6 +28,7 @@ export default function AdminPage() {
   const [doctors, setDoctors] = useState<AdminDoctor[]>([]);
   const [ambulances, setAmbulances] = useState<AmbulanceService[]>([]);
   const [audit, setAudit] = useState<AuditList['items']>([]);
+  const [providerStatus, setProviderStatus] = useState<EmergencyProviderStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -51,16 +52,18 @@ export default function AdminPage() {
         setLoading(false);
         return;
       }
-      const [queueData, doctorData, ambulanceData, auditData] = await Promise.all([
+      const [queueData, doctorData, ambulanceData, auditData, providerData] = await Promise.all([
         apiFetch<AdminDoctorList>('/admin/verification-queue'),
         apiFetch<AdminDoctorList>('/admin/doctors'),
         apiFetch<AmbulanceList>('/admin/ambulances'),
         apiFetch<AuditList>('/admin/audit-logs'),
+        apiFetch<EmergencyProviderStatus>('/admin/emergency/provider-status'),
       ]);
       setQueue(queueData.items);
       setDoctors(doctorData.items);
       setAmbulances(ambulanceData.items);
       setAudit(auditData.items);
+      setProviderStatus(providerData);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'The admin workspace could not be loaded.');
     } finally {
@@ -207,6 +210,7 @@ export default function AdminPage() {
           ['queue', 'Verification queue', ShieldCheck],
           ['doctors', 'All doctors', Stethoscope],
           ['ambulances', 'Ambulance directory', Ambulance],
+          ['providers', 'Provider health', MessageSquare],
           ['audit', 'Audit log', ClipboardList],
         ] as const).map(([key, label, Icon]) => (
           <button key={key} type="button" onClick={() => setTab(key)} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${tab === key ? 'bg-teal text-white' : 'border border-border bg-white text-navy hover:bg-page'}`}>
@@ -300,6 +304,37 @@ export default function AdminPage() {
                 </div>
               ))}
             </div>
+          </Card>
+        </div>
+      ) : null}
+
+      {tab === 'providers' ? (
+        <div className="space-y-4">
+          <Card className="p-5">
+            <h2 className="text-base font-semibold text-navy">Twilio SMS readiness</h2>
+            <p className="mt-1 text-sm text-muted">Secrets are never shown. Provider acceptance is separate from handset delivery.</p>
+            {providerStatus ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-border p-3 text-sm">
+                  <p className="font-semibold text-navy">{providerStatus.sms.provider || 'Twilio'}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {providerStatus.sms.configured ? 'Configured' : 'Not configured'} · {providerStatus.sms.testMode ? 'Test mode' : 'Production mode'} · {providerStatus.sms.dryRun ? 'Dry run' : 'Live sending'}
+                  </p>
+                  <p className="mt-1 text-xs text-body">SDK: {providerStatus.sms.sdk} · sender {providerStatus.sms.senderMasked || 'not set'}</p>
+                  <p className="mt-1 text-xs text-body">{providerStatus.sms.message}</p>
+                  <p className="mt-2 text-xs text-muted">Today: {providerStatus.sms.dailyCount}/{providerStatus.sms.dailyCap} SMS · max {providerStatus.sms.maxSegments} segment(s)</p>
+                  <p className="mt-1 text-xs text-muted">Allowlist: {providerStatus.sms.allowlistConfigured ? `${providerStatus.sms.allowlistCount} recipient(s)` : 'not set'} · status callback {providerStatus.sms.statusCallbackConfigured ? 'ready' : 'not set'}</p>
+                  <p className="mt-2 text-xs text-muted">Last request: {formatDate(providerStatus.lastSmsRequestAt)} · {providerStatus.lastSmsStatus || 'none'}</p>
+                  {providerStatus.lastSmsError ? <p className="mt-1 text-xs text-error">{providerStatus.lastSmsError}</p> : null}
+                </div>
+                <div className="rounded-lg border border-border p-3 text-sm">
+                  <p className="font-semibold text-navy">Google</p>
+                  <p className="mt-1 text-xs text-muted">Google server key: {providerStatus.google.configured ? 'Configured' : 'Missing'} · phone fields {providerStatus.google.phoneFieldsEnabled ? 'enabled' : 'disabled'}</p>
+                  <p className="mt-1 text-xs text-muted">Hospital radius {providerStatus.google.radiusMeters} m · max {providerStatus.google.maxResults}</p>
+                  <p className="mt-1 text-xs text-muted">Enrichment deadline {providerStatus.enrichmentDeadlineMs} ms</p>
+                </div>
+              </div>
+            ) : <p className="mt-3 text-sm text-muted">Provider status is unavailable.</p>}
           </Card>
         </div>
       ) : null}

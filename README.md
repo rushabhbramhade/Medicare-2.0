@@ -19,6 +19,8 @@ Apply the SQL files in `supabase/migrations/` in order in the Supabase SQL edito
 2. `0002_enhancements.sql` — consented `document_analyses` history and the private `medical-analyses-private` bucket.
 3. `0003_intelligence_modules.sql` — emergency, medicine, doctor, appointment, and audit tables.
 4. `0004_source_provenance.sql` — source provenance, provider schedules, verification scope, and medicine source metadata.
+5. `0005_emergency_smsalert.sql` — legacy emergency notification schema. Kept for existing events.
+6. `0006_twilio_sms.sql` — Twilio Programmable SMS attempts, daily budget, and removal of the retired push schema.
 
 The intelligence modules currently use the durable JSON store at `apps/api/.data` so the app works without DDL access. The JSON store is owner-scoped and atomic; `0003` is the production schema for the same entities. The existing profile and vault fallbacks remain in place until `0001`/`0002` are applied.
 
@@ -42,6 +44,7 @@ Copy each app's `.env.example` and fill the values. New variables used by the in
 ```bash
 # apps/api/.env
 ADMIN_EMAILS=demo@medicare.ai       # comma-separated; remove for production
+DOCTOR_DEMO_SEED=true                # seeds clearly labeled demo doctors when the directory is empty
 DOCTOR_EMAILS=                       # comma-separated doctor accounts
 APP_BASE_URL=http://localhost:12000  # public URL used in helper links
 DATA_DIR=                            # optional; defaults to apps/api/.data
@@ -52,10 +55,23 @@ MAIL_USER=
 MAIL_PASSWORD=
 MAIL_FROM=
 MAIL_FROM_NAME=Medicare AI
-FCM_PROJECT_ID=                      # empty => notification status NOT_CONFIGURED
-FCM_CLIENT_EMAIL=
-FCM_PRIVATE_KEY=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_PHONE_NUMBER=+1...
+TWILIO_ENABLED=false                # development default; no Twilio request
+TWILIO_TEST_MODE=true               # require an allowlisted recipient for real sends
+TWILIO_DRY_RUN=true                 # second safety gate; set false to send real SMS
+TWILIO_MAX_TEST_SMS_PER_DAY=3
+TWILIO_MAX_SMS_PER_SOS=1
+TWILIO_TEST_ALLOWED_RECIPIENTS=     # comma-separated E.164 numbers
+TWILIO_MAX_SEGMENTS_PER_MESSAGE=3
+TWILIO_MAX_SMS_PER_DAY=50
+TWILIO_STATUS_CALLBACK_URL=https://your-api.example.com/api/v1/webhooks/twilio/message-status
+EMERGENCY_LINK_BASE_URL=http://localhost:12000
+EMERGENCY_TOKEN_SECRET=             # optional; generated and persisted in DATA_DIR when blank
 ```
+
+Emergency alerts use Twilio Programmable SMS. One SMS is sent to the saved helper phone after each SOS, containing a secure time-limited helper link. No browser notification permission or helper account is required. Twilio status callbacks update the event, and the UI always keeps Call 112 and Call helper available. Provider acceptance is not delivery. See `docs/emergency-sms.md` for the test-mode, allowlist, dry-run, and cost-control behavior.
 
 The supplied Google Maps server key is used for emergency hospitals and pharmacy search only. If Google rejects the key, the UI shows an honest unavailable state and links to Google Maps; emergency never falls back to OSM/Nominatim/Overpass. The browser map for hospital and doctor clinic views uses OSM tiles unless `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is set.
 
@@ -74,7 +90,7 @@ UHI_CLIENT_SECRET=
 
 Medicine search requires outbound HTTPS to `rxnav.nlm.nih.gov`, `api.fda.gov`, and `dailymed.nlm.nih.gov`. The API caches responses in memory and returns a per-source status. NPPA Pharma Sahi Daam is link-only; Medicare never generates an Indian price.
 
-Doctor search is limited to provider-submitted profiles. ABDM HPR, UHI, and the NMC National Medical Registrar are explicit boundaries: without issued credentials or a reviewer-recorded official-source check, the API reports `not_configured` or `manual` and makes no claim. Verification is a credential check, not a claim of clinical competence or good standing.
+Doctor search returns provider-submitted profiles plus clearly labeled demo fixtures when `DOCTOR_DEMO_SEED` is enabled and the directory is empty. Demo profiles cannot be verified or published as real providers. ABDM HPR, UHI, and the NMC National Medical Registrar are explicit boundaries: without issued credentials or a reviewer-recorded official-source check, the API reports `not_configured` or `manual` and makes no claim. Verification is a credential check, not a claim of clinical competence or good standing.
 
 See `docs/REAL_DATA_SOURCES.md` for source URLs, terms, and the no-invention policy.
 

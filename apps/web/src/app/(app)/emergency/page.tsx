@@ -1,33 +1,62 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Ambulance,
+  CheckCircle2,
   Copy,
   ExternalLink,
+  Loader2,
   MapPin,
-  MessageCircle,
   Phone,
   ShieldAlert,
   Siren,
+  UserRound,
 } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiFetch, ApiError } from '@/lib/api';
-import type {
-  AmbulanceList,
-  AmbulanceService,
-  EmergencyEvent,
-  EmergencyEventList,
-  EmergencyPlaceLookup,
-  EmergencyProfileResponse,
-} from '@/lib/types';
+import type { EmergencyEvent, EmergencyEventList, EmergencyProfileResponse, Profile } from '@/lib/types';
 
-function digits(phone: string): string {
-  return phone.replace(/[^\d]/g, '');
+type LocationFix = {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  capturedAt: string;
+  source: 'browser-geolocation' | 'last-known' | 'profile-city';
+  formattedAddress?: string;
+};
+
+type GeocodeLocationResponse = {
+  available: boolean;
+  latitude?: number;
+  longitude?: number;
+  formattedAddress?: string;
+  message?: string;
+};
+
+const LAST_LOCATION_KEY = 'medicare:last-location';
+const LAST_LOCATION_MAX_AGE_MS = 5 * 60_000;
+const LOCATION_COLLECTION_MS = 60_000;
+const ACTIVE_STATUSES = ['ACTIVE', 'LOCATION_PENDING', 'CREATED'];
+const SMS_PENDING = ['PENDING', 'QUEUED', 'PROCESSING', 'RETRY_PENDING'];
+const SMS_SENT = ['PROVIDER_ACCEPTED', 'SENT', 'DELIVERED'];
+const SMS_FAILED = [
+  'UNDELIVERED',
+  'FAILED_TEMPORARY',
+  'FAILED_PERMANENT',
+  'FAILED_CONFIGURATION',
+  'BLOCKED_BY_TEST_LIMIT',
+  'BLOCKED_BY_SEGMENT_LIMIT',
+  'NOT_CONFIGURED',
+  'UNKNOWN',
+];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -39,46 +68,70 @@ function formatDate(value: string | null | undefined): string {
   }
 }
 
-function whatsappHref(event: EmergencyEvent): string {
-  const message = [
-    `Emergency alert from ${event.patientName}.`,
-    event.googleMapsUrl ? `Location: ${event.googleMapsUrl}` : 'Location is unavailable.',
-    event.formattedAddress ? `Address: ${event.formattedAddress}` : '',
-    `Time: ${formatDate(event.createdAt)}`,
-    event.accuracyMeters != null ? `Accuracy: about ${Math.round(event.accuracyMeters)} m` : '',
-    'Please call me or arrange help. This message was prepared by Medicare AI; press Send to deliver it.',
-  ]
-    .filter(Boolean)
-    .join('\n');
-  return `https://wa.me/${digits(event.helperWhatsApp)}?text=${encodeURIComponent(message)}`;
+function smsLabel(status: string): string {
+  const labels: Record<string, string> = {
+    PENDING: 'Preparing alert',
+    QUEUED: 'Alert queued',
+    PROCESSING: 'Sending alert',
+    PROVIDER_ACCEPTED: 'Alert accepted by Twilio',
+    SENT: 'Alert sent to carrier',
+    DELIVERED: 'Alert delivered',
+    DRY_RUN: 'Dry run - SMS not sent',
+    BLOCKED_BY_TEST_LIMIT: 'SMS blocked by test limits',
+    BLOCKED_BY_SEGMENT_LIMIT: 'SMS blocked by length limit',
+    FAILED_TEMPORARY: 'SMS failed temporarily',
+    FAILED_PERMANENT: 'SMS failed',
+    FAILED_CONFIGURATION: 'SMS configuration rejected',
+    UNDELIVERED: 'SMS undelivered',
+    NOT_CONFIGURED: 'SMS not configured',
+    UNKNOWN: 'SMS status unknown',
+    CANCELLED: 'SMS cancelled',
+  };
+  return labels[status] || status;
 }
 
-function statusClass(status: string): string {
-  if (status === 'ACTIVE') return 'bg-error-bg text-error';
-  if (status === 'CANCELLED') return 'bg-warning-bg text-warning';
-  return 'bg-page text-muted';
+function smsTone(status: string): string {
+  if (status === 'DELIVERED') return 'bg-success-bg text-success';
+  if (SMS_SENT.includes(status) || SMS_PENDING.includes(status)) return 'bg-teal-soft text-teal-dark';
+  if (status === 'DRY_RUN') return 'bg-warning-bg text-warning';
+  return 'bg-error-bg text-error';
+}
+
+function locationErrorMessage(error: GeolocationPositionError): string {
+  if (error.code === error.PERMISSION_DENIED) {
+    return 'Location permission was denied.';
+  }
+  if (error.code === error.POSITION_UNAVAILABLE) {
+    return 'Your current location is unavailable.';
+  }
+  if (error.code === error.TIMEOUT) {
+    return 'Getting your location timed out.';
+  }
+  return 'Your current location could not be obtained.';
 }
 
 export default function EmergencyPage() {
   const [data, setData] = useState<EmergencyProfileResponse | null>(null);
-  const [events, setEvents] = useState<EmergencyEvent[]>([]);
   const [active, setActive] = useState<EmergencyEvent | null>(null);
-  const [hospitals, setHospitals] = useState<EmergencyPlaceLookup | null>(null);
-  const [ambulances, setAmbulances] = useState<AmbulanceService[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [sosLoading, setSosLoading] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [locating, setLocating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [editing, setEditing] = useState(false);
+  const [locationWarning, setLocationWarning] = useState('');
+  const [locationWarningTitle, setLocationWarningTitle] = useState('Location unavailable');
+  const [permissionWarning, setPermissionWarning] = useState('');
+  const [stageMessage, setStageMessage] = useState('');
+  const [retryingSms, setRetryingSms] = useState(false);
   const [copied, setCopied] = useState(false);
+  const activatingRef = useRef(false);
+  const preflightLocationRef = useRef<LocationFix | null>(null);
   const [form, setForm] = useState({
     helperName: '',
     helperPhone: '',
-    helperWhatsApp: '',
-    relationship: '',
     patientPhone: '',
     consentConfirmed: false,
   });
@@ -87,32 +140,84 @@ export default function EmergencyPage() {
     Promise.all([
       apiFetch<EmergencyProfileResponse>('/emergency/profile'),
       apiFetch<EmergencyEventList>('/emergency/events'),
-      apiFetch<AmbulanceList>('/emergency/ambulances'),
     ])
-      .then(([profile, history, ambulanceData]) => {
+      .then(([profile, history]) => {
         setData(profile);
-        setEvents(history.items);
-        setActive(history.items.find((item) => item.status === 'ACTIVE') ?? null);
-        setAmbulances(ambulanceData.items);
+        setActive(history.items.find((item) => ACTIVE_STATUSES.includes(item.status)) ?? null);
         if (profile.profile) {
           setForm({
             helperName: profile.profile.helperName,
             helperPhone: profile.profile.helperPhone,
-            helperWhatsApp: profile.profile.helperWhatsApp,
-            relationship: profile.profile.relationship,
             patientPhone: profile.profile.patientPhone,
             consentConfirmed: profile.profile.consentConfirmed,
           });
         }
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Emergency settings could not be loaded.'))
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Emergency SOS could not be loaded.'))
       .finally(() => setLoading(false));
   }, []);
 
   const hasProfile = !!data?.profile;
-  const pushLabel = data?.pushConfigured
-    ? 'Push is configured, but a helper must also register a Medicare device.'
-    : 'Automatic push is not configured. Call or use WhatsApp; the app has not notified anyone automatically.';
+  const helperPhone = data?.profile?.helperPhone || '';
+  const helperName = data?.profile?.helperName || 'your helper';
+  const smsReady = !!data?.smsStatus.enabled && !!data?.smsStatus.configured && !data?.smsStatus.dryRun;
+
+  const refreshActive = useCallback(async (id: string) => {
+    const fresh = await apiFetch<EmergencyEvent>(`/emergency/events/${id}`);
+    setActive((current) =>
+      current && current.id === fresh.id
+        ? { ...fresh, helperUrl: current.helperUrl || fresh.helperUrl }
+        : fresh,
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!active || !ACTIVE_STATUSES.includes(active.status)) return;
+    const finished = !SMS_PENDING.includes(active.smsStatus) && active.locationStatus !== 'PENDING';
+    if (finished) return;
+    const timer = window.setInterval(() => {
+      void refreshActive(active.id).catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [active?.id, active?.status, active?.smsStatus, active?.locationStatus, refreshActive]);
+
+  useEffect(() => {
+    if (!active) return;
+    const status = active.smsStatus;
+    if (SMS_SENT.includes(status)) {
+      setStageMessage(
+        status === 'DELIVERED'
+          ? 'Emergency alert delivered to your helper.'
+          : 'Emergency alert sent successfully. Twilio accepted it; delivery confirmation is pending.',
+      );
+      return;
+    }
+    if (status === 'DRY_RUN') {
+      setStageMessage('Dry-run mode: the emergency SMS was simulated and not sent.');
+      return;
+    }
+    if (SMS_FAILED.includes(status)) {
+      setStageMessage('The emergency alert could not be sent. Use Retry SMS or call 112.');
+      return;
+    }
+    if (active.locationStatus === 'PENDING') {
+      setStageMessage('Getting your current location...');
+      return;
+    }
+    if (active.locationStatus === 'CAPTURED' && !active.nearestHospitalName) {
+      setStageMessage('Finding the nearest hospital...');
+      return;
+    }
+    if (!SMS_PENDING.includes(status)) {
+      setStageMessage('');
+      return;
+    }
+    setStageMessage(
+      active.nearestHospitalName || active.locationStatus === 'UNAVAILABLE'
+        ? 'Sending emergency SMS to your helper...'
+        : 'Preparing emergency information...',
+    );
+  }, [active]);
 
   async function saveProfile() {
     setSaving(true);
@@ -121,31 +226,66 @@ export default function EmergencyPage() {
     try {
       const profile = await apiFetch<EmergencyProfileResponse['profile']>('/emergency/profile', {
         method: 'PUT',
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, relationship: '' }),
       });
       setData((current) => (current ? { ...current, profile } : current));
       setEditing(false);
-      setNotice('Emergency helper saved.');
+      setNotice('Emergency helper saved. Activate SOS to send the alert.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Emergency settings could not be saved.');
+      setError(err instanceof ApiError ? err.message : 'The emergency helper could not be saved.');
     } finally {
       setSaving(false);
     }
   }
 
-  function captureLocation(): Promise<{
-    latitude: number;
-    longitude: number;
-    accuracyMeters?: number;
-    capturedAt: string;
-    source: string;
-  } | null> {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(null);
-    setLocating(true);
-    return new Promise((resolve) => {
+  function readLastKnownLocation(): LocationFix | null {
+    try {
+      const raw = window.localStorage.getItem(LAST_LOCATION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LocationFix>;
+      const latitude = Number(parsed.latitude);
+      const longitude = Number(parsed.longitude);
+      const captured = new Date(String(parsed.capturedAt || '')).getTime();
+      if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180 ||
+        !Number.isFinite(captured) ||
+        Date.now() - captured > LAST_LOCATION_MAX_AGE_MS
+      ) {
+        window.localStorage.removeItem(LAST_LOCATION_KEY);
+        return null;
+      }
+      return {
+        latitude,
+        longitude,
+        accuracyMeters: Math.max(0, Number(parsed.accuracyMeters) || 0),
+        capturedAt: new Date(captured).toISOString(),
+        source: 'last-known',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberLocation(location: LocationFix) {
+    try {
+      window.localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(location));
+    } catch {
+      // Storage can be blocked; the current location still works for this SOS.
+    }
+  }
+
+  function requestPosition(timeoutMs: number, highAccuracy: boolean): Promise<LocationFix> {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return Promise.reject(new Error('This browser does not support location.'));
+    }
+    return new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          setLocating(false);
           resolve({
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
@@ -154,56 +294,183 @@ export default function EmergencyPage() {
             source: 'browser-geolocation',
           });
         },
-        () => {
-          setLocating(false);
-          resolve(null);
-        },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+        (positionError) =>
+          reject(Object.assign(new Error(locationErrorMessage(positionError)), { code: positionError.code })),
+        { enableHighAccuracy: highAccuracy, timeout: timeoutMs, maximumAge: highAccuracy ? 0 : 60_000 },
       );
     });
   }
 
+  function startLocationPreflight() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    preflightLocationRef.current = null;
+    setPermissionWarning('');
+    void requestPosition(15_000, true)
+      .then((location) => {
+        preflightLocationRef.current = location;
+        rememberLocation(location);
+      })
+      .catch((error) => {
+        if ((error as { code?: number }).code === 1) {
+          setPermissionWarning(
+            'Location permission was not allowed. Allow location for this site in your browser, then click SOS Again. If you cannot, the SOS will still be sent after 60 seconds using your saved city.',
+          );
+        }
+      });
+  }
+
+  async function getFreshLocation(): Promise<LocationFix> {
+
+    setStageMessage('Collecting emergency details... up to 60 seconds.');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      const cached = readLastKnownLocation();
+      if (cached) return cached;
+      throw new Error('This browser does not support location.');
+    }
+    if (preflightLocationRef.current) {
+      const location = preflightLocationRef.current;
+      preflightLocationRef.current = null;
+      if (Date.now() - new Date(location.capturedAt).getTime() < 2 * 60_000) return location;
+    }
+    const deadline = Date.now() + LOCATION_COLLECTION_MS;
+    let lastError: Error | null = null;
+    let attempt = 0;
+    while (Date.now() < deadline) {
+      const remainingMs = deadline - Date.now();
+      const timeoutMs = Math.min(attempt === 0 ? 10_000 : 12_000, Math.max(1_000, remainingMs));
+      try {
+        // Desktops without GPS often fail high-accuracy requests but return a
+        // coarse network fix, so later attempts deliberately relax accuracy.
+        const location = await requestPosition(timeoutMs, attempt === 0);
+        rememberLocation(location);
+        return location;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error('Your current location could not be obtained.');
+        const code = (error as { code?: number }).code;
+        const remainingSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        setStageMessage(
+          code === 1
+            ? `Location permission is blocked. Allow location in your browser; retrying for ${remainingSec}s...`
+            : `Collecting emergency details... ${remainingSec}s remaining.`,
+        );
+        await sleep(code === 1 ? 2_000 : 1_000);
+        attempt += 1;
+      }
+    }
+    const cached = readLastKnownLocation();
+    if (cached) return cached;
+    const profileLocation = await getProfileCityLocation();
+    if (profileLocation) return profileLocation;
+    throw lastError ?? new Error('Your current location could not be obtained within 60 seconds.');
+  }
+
+  async function getProfileCityLocation(): Promise<LocationFix | null> {
+    try {
+      setStageMessage('GPS is unavailable. Using your saved city for an approximate location...');
+      const profile = await apiFetch<Profile>('/profile');
+      const city = profile.city?.trim();
+      if (!city) return null;
+      const result = await apiFetch<GeocodeLocationResponse>('/emergency/geocode', {
+        method: 'POST',
+        body: JSON.stringify({ query: city }),
+      });
+      if (!result.available || result.latitude == null || result.longitude == null) return null;
+      const location: LocationFix = {
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracyMeters: 10_000,
+        capturedAt: new Date().toISOString(),
+        source: 'profile-city',
+        formattedAddress: result.formattedAddress,
+      };
+      rememberLocation(location);
+      return location;
+    } catch {
+      return null;
+    }
+  }
+
+  async function createSosEvent(location?: LocationFix) {
+    setStageMessage('Preparing emergency information...');
+    const event = await apiFetch<EmergencyEvent>('/emergency/events', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        reactivate: Boolean(active),
+        ...(location ? { location } : { locationUnavailable: true }),
+      }),
+    });
+    setActive(event);
+    setStageMessage(location ? 'Finding the nearest hospital...' : 'Preparing emergency information...');
+  }
+
   async function activateSos() {
+    if (activatingRef.current) return;
     if (!hasProfile) {
       setEditing(true);
-      setError('Set up a helper and confirm their consent before activating SOS.');
+      setError('Set up your emergency helper before activating SOS.');
       return;
     }
-    setSosLoading(true);
+    activatingRef.current = true;
+    setActivating(true);
     setError('');
     setNotice('');
-    const location = await captureLocation();
-    if (!location) {
-      setNotice('Location permission was unavailable. The emergency event will still be created; call 112 or your helper.');
-    }
+    setLocationWarning('');
     try {
-      const event = await apiFetch<EmergencyEvent>('/emergency/events', {
-        method: 'POST',
-        headers: { 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify(location ? { location } : {}),
-      });
-      setActive(event);
-      setEvents((current) => [event, ...current.filter((item) => item.id !== event.id)]);
-      setHospitals(null);
-      if (event.latitude != null && event.longitude != null) {
-        apiFetch<EmergencyPlaceLookup>(`/emergency/events/${event.id}/hospitals`)
-          .then(setHospitals)
-          .catch(() =>
-            setHospitals({
-              available: false,
-              source: 'google_places',
-              hospitals: [],
-              message: 'Hospital lookup is unavailable. Use the Google Maps link or call 112.',
-            }),
+      let location: LocationFix | null = null;
+      try {
+        location = await getFreshLocation();
+        setPermissionWarning('');
+        if (location.source === 'last-known') {
+          setLocationWarningTitle('Approximate location used');
+          setLocationWarning(
+            'GPS is unavailable. Using your last known location from the last five minutes; accuracy may be lower.',
           );
+        } else if (location.source === 'profile-city') {
+          setLocationWarningTitle('Approximate location used');
+          setLocationWarning(
+            'GPS is unavailable. Using your saved city as an approximate location. The hospital may not be the closest to you; call 112 and share your exact location.',
+          );
+        }
+      } catch (locationError) {
+        setLocationWarningTitle('Location unavailable');
+        setLocationWarning(
+          `${
+            locationError instanceof Error ? locationError.message : 'Your current location could not be obtained.'
+          } Sending the SOS now without location; the alert will still reach your helper.`,
+        );
       }
-      apiFetch<AmbulanceList>(`/emergency/ambulances?eventId=${event.id}`)
-        .then((result) => setAmbulances(result.items))
-        .catch(() => undefined);
+      await createSosEvent(location ?? undefined);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'SOS could not be created. Call 112 if this is a real emergency.');
+      setStageMessage('');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'SOS could not be activated. Call 112 if this is a real emergency.',
+      );
     } finally {
-      setSosLoading(false);
+      activatingRef.current = false;
+      setActivating(false);
+    }
+  }
+
+  async function retrySms() {
+    if (!active) return;
+    setRetryingSms(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await apiFetch<EmergencyEvent>(`/emergency/events/${active.id}/retry-sms`, {
+        method: 'POST',
+      });
+      setActive(updated);
+      setNotice('SMS retry queued. No automatic retries will be attempted.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The SMS retry could not be queued.');
+    } finally {
+      setRetryingSms(false);
     }
   }
 
@@ -212,15 +479,16 @@ export default function EmergencyPage() {
     setCancelling(true);
     setError('');
     try {
-      const event = await apiFetch<EmergencyEvent>(`/emergency/events/${active.id}/cancel`, {
+      await apiFetch<EmergencyEvent>(`/emergency/events/${active.id}/cancel`, {
         method: 'POST',
         body: JSON.stringify({ reason: 'False alarm' }),
       });
       setActive(null);
-      setEvents((current) => current.map((item) => (item.id === event.id ? event : item)));
-      setNotice('Emergency event cancelled. Tell your helper directly; automatic cancellation updates are not configured.');
+      setStageMessage('');
+      setLocationWarning('');
+      setNotice('SOS cancelled. Tell your helper directly if they already received the link.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'The event could not be cancelled.');
+      setError(err instanceof ApiError ? err.message : 'The SOS event could not be cancelled.');
     } finally {
       setCancelling(false);
     }
@@ -231,113 +499,274 @@ export default function EmergencyPage() {
     try {
       await navigator.clipboard.writeText(active.helperUrl);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setError('Copy failed. Select and copy the link manually.');
     }
   }
 
+  const progress = useMemo(() => {
+    if (!active) return null;
+    const locationDone = active.locationStatus !== 'PENDING';
+    const locationFailed = active.locationStatus === 'UNAVAILABLE';
+    const hospitalDone = !!active.nearestHospitalName;
+    const linkDone = !!active.helperUrl;
+    const smsDone = SMS_SENT.includes(active.smsStatus);
+    const smsFailed = SMS_FAILED.includes(active.smsStatus) || active.smsStatus === 'DRY_RUN';
+    const preparingDone = linkDone && (hospitalDone || locationFailed);
+    return { locationDone, locationFailed, hospitalDone, linkDone, preparingDone, smsDone, smsFailed };
+  }, [active]);
+
+  const processing = activating || (!!active && (SMS_PENDING.includes(active.smsStatus) || active.locationStatus === 'PENDING'));
+  const alertSent = !!active && SMS_SENT.includes(active.smsStatus);
+  const dryRun = !!active && active.smsStatus === 'DRY_RUN';
+  const alertFailed = !!active && SMS_FAILED.includes(active.smsStatus);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Emergency SOS"
-        description="Share an alert and location with a trusted helper, call 112, and find nearby hospitals and verified ambulance contacts."
+        description="Press the button to alert your emergency contact."
         actions={
-          <a
-            href="tel:112"
-            className="inline-flex items-center gap-2 rounded-lg bg-error px-4 py-2.5 text-sm font-semibold text-white hover:bg-error/90"
-          >
+          <a href="tel:112" className="inline-flex items-center gap-2 rounded-lg bg-error px-4 py-2.5 text-sm font-semibold text-white hover:bg-error/90">
             <Phone className="h-4 w-4" /> Call 112
           </a>
         }
       />
 
-      <Alert variant="warning" title="This is not a dispatch service">
-        Medicare AI cannot guarantee that help has been sent, an ambulance is available, or a hospital has capacity.
-        For a real emergency, call 112. Automatic push is not configured in this environment; call or use WhatsApp.
-      </Alert>
-
-      {error ? <Alert variant="error" title="Something needs attention">{error}</Alert> : null}
+      {error ? <Alert variant="error" title="SOS needs attention">{error}</Alert> : null}
+      {permissionWarning ? <Alert variant="warning" title="Allow location">{permissionWarning}</Alert> : null}
+      {locationWarning ? <Alert variant="warning" title={locationWarningTitle}>{locationWarning}</Alert> : null}
       {notice ? <Alert variant="info">{notice}</Alert> : null}
 
       {loading ? (
-        <Card className="p-6 text-sm text-muted">Loading emergency settings…</Card>
+        <Card className="p-6 text-sm text-muted">Loading Emergency SOS...</Card>
       ) : (
         <>
-          <Card className="overflow-hidden border-error/20">
-            <div className="flex flex-col gap-4 bg-error-bg/50 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-error">
-                  <Siren className="h-5 w-5" />
-                  <h2 className="text-lg font-semibold">Activate SOS</h2>
-                </div>
-                <p className="mt-1 text-sm text-body">
-                  Creates a timestamped event first, then tries to capture your location and prepare a helper link.
-                </p>
-              </div>
-              <Button variant="danger" onClick={activateSos} loading={sosLoading} disabled={locating} className="min-w-40">
-                <ShieldAlert className="h-4 w-4" />
-                {locating ? 'Finding location…' : active ? 'SOS again' : 'Activate SOS'}
-              </Button>
-            </div>
-          </Card>
-
-          {active ? (
-            <Card className="border-error/30 p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass(active.status)}`}>
-                      {active.status}
-                    </span>
-                    <span className="text-xs text-muted">Event {active.publicId}</span>
-                    <span className="text-xs text-muted">{formatDate(active.createdAt)}</span>
+          {hasProfile ? (
+            <Card className="overflow-hidden border-error/20">
+              <div className="flex flex-col gap-4 bg-error-bg/50 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-full bg-error/10 p-2 text-error">
+                    <Siren className="h-5 w-5" />
                   </div>
-                  <h2 className="mt-2 text-lg font-semibold text-navy">Help is one tap away</h2>
-                  <p className="mt-1 text-sm text-body">{active.notificationMessage}</p>
+                  <div>
+                    <h2 className="text-lg font-semibold text-navy">Emergency SOS</h2>
+                    <p className="mt-1 text-sm text-body">
+                      {active
+                        ? 'Press SOS Again for a new alert with fresh location and hospital details.'
+                        : 'Your location, nearest hospital, and secure emergency link are prepared automatically.'}
+                    </p>
+                  </div>
                 </div>
-                <Button variant="secondary" onClick={cancelEvent} loading={cancelling}>
-                  Cancel SOS
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    startLocationPreflight();
+                    setConfirmOpen(true);
+                  }}
+                  loading={activating}
+                  disabled={activating || processing}
+                  className="min-w-40"
+                >
+                  <ShieldAlert className="h-4 w-4" />
+                  {activating ? 'Activating...' : active ? 'SOS Again' : 'Activate SOS'}
                 </Button>
               </div>
+            </Card>
+          ) : (
+            <Card className="border-warning/30 bg-warning-bg p-5">
+              <p className="text-sm font-semibold text-warning">Set up your emergency helper to use SOS.</p>
+              <p className="mt-1 text-sm text-body">
+                SOS needs one saved helper phone number. You can call 112 at any time.
+              </p>
+            </Card>
+          )}
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="rounded-lg border border-border bg-page p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Location</p>
-                  <p className="mt-1 text-sm text-body">
-                    {active.locationStatus === 'CAPTURED'
-                      ? active.formattedAddress || `${active.latitude?.toFixed(5)}, ${active.longitude?.toFixed(5)}`
-                      : 'Location unavailable'}
+          {processing ? (
+            <Card className="flex items-start gap-3 p-4">
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-teal" />
+              <div>
+                <p className="text-sm font-semibold text-navy">{stageMessage || 'Working on your emergency alert...'}</p>
+                <p className="mt-1 text-xs text-muted">
+                  Keep this page open. Call 112 now if you are in immediate danger.
+                </p>
+              </div>
+            </Card>
+          ) : null}
+
+          {active ? (
+            <Card className="space-y-4 p-5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${smsTone(active.smsStatus)}`}>
+                      {smsLabel(active.smsStatus)}
+                    </span>
+                    <span className="text-xs text-muted">SOS {active.publicId}</span>
+                    <span className="text-xs text-muted">{formatDate(active.createdAt)}</span>
+                  </div>
+                  <h2 className="mt-2 text-lg font-semibold text-navy">
+                    {alertSent
+                      ? 'Emergency alert sent'
+                      : dryRun
+                        ? 'Emergency SOS active (demo SMS)'
+                        : alertFailed
+                          ? 'Emergency alert needs attention'
+                          : 'Emergency SOS active'}
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm text-body">
+                    {alertSent
+                      ? active.smsStatus === 'DELIVERED'
+                        ? `Your helper ${helperName} has been sent the emergency link. Delivery was confirmed by Twilio.`
+                        : `Twilio accepted the emergency alert for ${helperName}. Delivery confirmation is pending. Call 112 if you need immediate help.`
+                      : dryRun
+                        ? 'Demo mode: the emergency SMS was simulated and not sent. Share the emergency link below with your helper. Call 112 if you need immediate help.'
+                        : alertFailed
+                          ? active.smsStatusMessage
+                          : stageMessage || 'Preparing your emergency alert...'}
                   </p>
-                  {active.accuracyMeters != null ? (
-                    <p className="mt-1 text-xs text-muted">Accuracy about {Math.round(active.accuracyMeters)} m</p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {alertFailed || dryRun ? (
+                    <Button variant="secondary" onClick={retrySms} loading={retryingSms} disabled={retryingSms}>
+                      {dryRun ? 'Send SMS now' : 'Retry SMS'}
+                    </Button>
                   ) : null}
-                  {active.googleMapsUrl ? (
-                    <a href={active.googleMapsUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
-                      Open Google Maps <ExternalLink className="h-3.5 w-3.5" />
+                  <Button variant="secondary" onClick={cancelEvent} loading={cancelling}>
+                    Cancel SOS
+                  </Button>
+                </div>
+              </div>
+
+              {progress ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <ProgressRow
+                    done={progress.locationDone && !progress.locationFailed}
+                    failed={progress.locationFailed}
+                    label="Getting your current location..."
+                    detail={
+                      progress.locationFailed
+                        ? 'Location unavailable'
+                        : progress.locationDone
+                          ? active.formattedAddress || `${active.latitude?.toFixed(5)}, ${active.longitude?.toFixed(5)}`
+                          : 'Waiting for GPS permission...'
+                    }
+                  />
+                  <ProgressRow
+                    done={progress.hospitalDone}
+                    failed={
+                      !progress.hospitalDone &&
+                      (progress.locationFailed || progress.smsDone || progress.smsFailed)
+                    }
+                    label="Finding the nearest hospital..."
+                    detail={
+                      progress.hospitalDone
+                        ? active.nearestHospitalName || ''
+                        : progress.locationFailed
+                          ? 'Not available without location'
+                          : progress.smsDone || progress.smsFailed
+                            ? 'Hospital details unavailable'
+                            : 'Looking up nearby hospitals...'
+                    }
+                  />
+                  <ProgressRow
+                    done={progress.preparingDone}
+                    label="Preparing emergency information..."
+                    detail={
+                      progress.preparingDone
+                        ? progress.locationFailed
+                          ? 'Available emergency information processed'
+                          : 'Patient, location and hospital information processed'
+                        : 'Processing the available emergency information...'
+                    }
+                  />
+                  <ProgressRow
+                    done={progress.linkDone}
+                    label="Generating secure emergency link..."
+                    detail={progress.linkDone ? 'Secure emergency link ready' : 'Creating the secure link...'}
+                  />
+                  <ProgressRow
+                    done={progress.smsDone}
+                    failed={progress.smsFailed}
+                    label="Sending emergency SMS to your helper..."
+                    detail={smsLabel(active.smsStatus)}
+                  />
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-border bg-page p-3">
+                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                    <UserRound className="h-3.5 w-3.5" /> Emergency contact
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-navy">{helperName}</p>
+                  {helperPhone ? (
+                    <a href={`tel:${helperPhone}`} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                      <Phone className="h-3.5 w-3.5" /> Call helper
                     </a>
                   ) : null}
                 </div>
                 <div className="rounded-lg border border-border bg-page p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Helper</p>
-                  <p className="mt-1 text-sm font-medium text-navy">{active.helperName}</p>
-                  <p className="text-xs text-muted">{active.helperPhone}</p>
-                  <a href={`tel:${active.helperPhone}`} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
-                    <Phone className="h-3.5 w-3.5" /> Call helper
-                  </a>
-                </div>
-                <div className="rounded-lg border border-border bg-page p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">WhatsApp fallback</p>
-                  <a href={whatsappHref(active)} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
-                    <MessageCircle className="h-3.5 w-3.5" /> Open WhatsApp
-                  </a>
-                  <p className="mt-1 text-xs text-muted">A pre-filled message opens. You must press Send.</p>
+                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                    <MapPin className="h-3.5 w-3.5" /> Your location
+                  </p>
+                  <p className="mt-1 text-sm text-body">
+                    {active.locationStatus === 'CAPTURED'
+                      ? active.formattedAddress || `${active.latitude?.toFixed(5)}, ${active.longitude?.toFixed(5)}`
+                      : active.locationStatus === 'PENDING'
+                        ? 'Getting your current location...'
+                        : 'Location unavailable'}
+                  </p>
+                  {active.latitude != null && active.longitude != null ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {active.latitude.toFixed(5)}, {active.longitude.toFixed(5)}
+                      {active.accuracyMeters != null && active.accuracyMeters > 0 ? ` · accuracy about ${Math.round(active.accuracyMeters)} m` : ''}
+                    </p>
+                  ) : null}
+                  {active.googleMapsUrl ? (
+                    <a href={active.googleMapsUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                      Open in Google Maps <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : null}
                 </div>
               </div>
 
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Nearest hospital</p>
+                {active.nearestHospitalName ? (
+                  <>
+                    <p className="mt-1 text-sm font-semibold text-navy">{active.nearestHospitalName}</p>
+                    <p className="mt-1 text-xs text-muted">{active.nearestHospitalAddress || 'Address not returned'}</p>
+                    <p className="mt-1 text-xs text-body">
+                      {active.nearestHospitalPhone ? `Phone: ${active.nearestHospitalPhone}` : 'Hospital phone not returned'}
+                      {active.nearestHospitalDistanceMeters != null ? ` · about ${(active.nearestHospitalDistanceMeters / 1000).toFixed(1)} km` : ''}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-3">
+                      {active.nearestHospitalPhone ? (
+                        <a href={`tel:${active.nearestHospitalPhone}`} className="text-xs font-semibold text-teal">Call hospital</a>
+                      ) : null}
+                      {active.nearestHospitalMapsUrl ? (
+                        <a href={active.nearestHospitalMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-teal">
+                          Hospital map <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-1 text-xs text-muted">
+                    {active.locationStatus === 'UNAVAILABLE'
+                      ? 'Location was unavailable, so no hospital lookup was made. Call 112 and share your location with your helper directly.'
+                      : SMS_PENDING.includes(active.smsStatus)
+                        ? 'Finding the nearest hospital...'
+                        : 'Hospital details were not available. Your location and emergency link were still preserved.'}
+                  </p>
+                )}
+              </div>
+
               {active.helperUrl ? (
-                <div className="mt-4 rounded-lg border border-teal/30 bg-teal-soft/50 p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-teal-dark">Helper link</p>
+                <div className="rounded-lg border border-teal/30 bg-teal-soft/40 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-teal-dark">Secure emergency link</p>
                   <p className="mt-1 break-all text-xs text-body">{active.helperUrl}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button variant="secondary" onClick={copyHelperLink}>
@@ -347,159 +776,129 @@ export default function EmergencyPage() {
                       Open helper view <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
-                  <p className="mt-2 text-xs text-muted">The link expires in 24 hours and only shows the limited emergency view.</p>
+                  <p className="mt-2 text-xs text-muted">
+                    This is the same link sent to your helper. It expires automatically.
+                  </p>
                 </div>
               ) : null}
 
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <div className="flex flex-wrap gap-2">
                 <a href="tel:112" className="inline-flex items-center justify-center gap-2 rounded-lg bg-error px-4 py-2.5 text-sm font-semibold text-white hover:bg-error/90">
                   <Phone className="h-4 w-4" /> Call 112
                 </a>
-                <a href={`tel:${active.helperPhone}`} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
-                  <Phone className="h-4 w-4" /> Call helper
-                </a>
-              </div>
-            </Card>
-          ) : null}
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-navy">Emergency helper</h2>
-                  <p className="mt-1 text-sm text-muted">Only you can see these details.</p>
-                </div>
-                {hasProfile && !editing ? (
-                  <Button variant="secondary" onClick={() => setEditing(true)}>Edit</Button>
+                {helperPhone ? (
+                  <a href={`tel:${helperPhone}`} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-navy hover:bg-page">
+                    <Phone className="h-4 w-4" /> Call helper
+                  </a>
                 ) : null}
               </div>
-
-              {hasProfile && !editing ? (
-                <div className="mt-4 space-y-2 text-sm">
-                  <p><span className="font-medium text-navy">Helper:</span> {data?.profile?.helperName}</p>
-                  <p><span className="font-medium text-navy">Phone:</span> {data?.profile?.helperPhone}</p>
-                  <p><span className="font-medium text-navy">WhatsApp:</span> {data?.profile?.helperWhatsApp}</p>
-                  <p><span className="font-medium text-navy">Relationship:</span> {data?.profile?.relationship || 'Not provided'}</p>
-                  <p><span className="font-medium text-navy">Your phone:</span> {data?.profile?.patientPhone || 'Not provided'}</p>
-                  <p className="text-xs text-muted">Consent recorded {formatDate(data?.profile?.consentConfirmedAt)}</p>
-                  <p className="rounded-lg bg-page p-3 text-xs text-body">{pushLabel}</p>
-                </div>
-              ) : (
-                <div className="mt-4 space-y-3">
-                  <label className="block text-sm font-medium text-navy">
-                    Helper name
-                    <input value={form.helperName} onChange={(event) => setForm({ ...form, helperName: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="Asha Sharma" />
-                  </label>
-                  <label className="block text-sm font-medium text-navy">
-                    Helper phone
-                    <input value={form.helperPhone} onChange={(event) => setForm({ ...form, helperPhone: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="+919876543210" />
-                  </label>
-                  <label className="block text-sm font-medium text-navy">
-                    Helper WhatsApp (optional)
-                    <input value={form.helperWhatsApp} onChange={(event) => setForm({ ...form, helperWhatsApp: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="Same as phone if blank" />
-                  </label>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block text-sm font-medium text-navy">
-                      Relationship
-                      <input value={form.relationship} onChange={(event) => setForm({ ...form, relationship: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="Family" />
-                    </label>
-                    <label className="block text-sm font-medium text-navy">
-                      Your phone (optional)
-                      <input value={form.patientPhone} onChange={(event) => setForm({ ...form, patientPhone: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="+919876543210" />
-                    </label>
-                  </div>
-                  <label className="flex items-start gap-2 rounded-lg border border-border bg-page p-3 text-sm text-body">
-                    <input type="checkbox" checked={form.consentConfirmed} onChange={(event) => setForm({ ...form, consentConfirmed: event.target.checked })} className="mt-0.5" />
-                    <span>My helper has agreed to be contacted and receive emergency alerts from me.</span>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <Button onClick={saveProfile} loading={saving} disabled={!form.helperName.trim() || !form.helperPhone.trim() || !form.consentConfirmed}>
-                      Save helper
-                    </Button>
-                    {hasProfile ? <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button> : null}
-                  </div>
-                </div>
-              )}
-            </Card>
-
-            <Card className="p-5">
-              <h2 className="text-base font-semibold text-navy">Verified ambulance contacts</h2>
-              <p className="mt-1 text-sm text-muted">Directory entries only. Medicare AI does not dispatch ambulances.</p>
-              <div className="mt-3 space-y-2">
-                {ambulances.length ? ambulances.map((service) => (
-                  <div key={service.id} className="rounded-lg border border-border p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-navy">{service.name}</p>
-                        <p className="text-xs text-muted">{service.city}{service.isDemo ? ' · Demo/test record' : ''}</p>
-                      </div>
-                      <a href={`tel:${service.phone}`} className="inline-flex items-center gap-1 rounded-lg bg-teal-soft px-3 py-1.5 text-sm font-semibold text-teal-dark">
-                        <Phone className="h-3.5 w-3.5" /> Call {service.displayPhone}
-                      </a>
-                    </div>
-                    {service.notes ? <p className="mt-2 text-xs leading-relaxed text-muted">{service.notes}</p> : null}
-                  </div>
-                )) : <p className="text-sm text-muted">No verified ambulance contacts are available for this area.</p>}
-              </div>
-              <div className="mt-3">
-                <a href="tel:108" className="inline-flex items-center gap-2 text-sm font-semibold text-teal">
-                  <Ambulance className="h-4 w-4" /> Call 108
-                </a>
-              </div>
-            </Card>
-          </div>
-
-          {active ? (
-            <Card className="p-5">
-              <h2 className="text-base font-semibold text-navy">Nearby hospitals (Google Maps)</h2>
-              <p className="mt-1 text-sm text-muted">Google Places results only. Phone numbers and hours are shown only when the provider returns them.</p>
-              {hospitals == null ? (
-                <p className="mt-3 text-sm text-muted">Hospital lookup will appear after a location is captured.</p>
-              ) : hospitals.available ? (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {(hospitals.hospitals ?? []).map((hospital) => (
-                    <div key={hospital.id} className="rounded-lg border border-border p-3">
-                      <p className="text-sm font-semibold text-navy">{hospital.name}</p>
-                      <p className="mt-1 text-xs text-muted">{hospital.address || 'Address not provided'}</p>
-                      {hospital.phone ? <p className="mt-1 text-xs text-body">Phone: {hospital.phone}</p> : <p className="mt-1 text-xs text-muted">Phone not provided</p>}
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {hospital.phone ? <a href={`tel:${hospital.phone}`} className="text-xs font-semibold text-teal">Call</a> : null}
-                        {hospital.mapsUrl ? <a href={hospital.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-teal">Google Maps <ExternalLink className="h-3 w-3" /></a> : null}
-                      </div>
-                    </div>
-                  ))}
-                  {(hospitals.hospitals ?? []).length === 0 ? <p className="text-sm text-muted">No hospital results were returned.</p> : null}
-                </div>
-              ) : (
-                <Alert variant="warning" className="mt-3">{hospitals.message || 'Hospital lookup is unavailable.'}</Alert>
-              )}
-              {active.googleMapsUrl ? <a href={active.googleMapsUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-teal"><MapPin className="h-4 w-4" /> Open your location in Google Maps</a> : null}
             </Card>
           ) : null}
 
           <Card className="p-5">
-            <h2 className="text-base font-semibold text-navy">Emergency history</h2>
-            {events.length ? (
-              <div className="mt-3 divide-y divide-border">
-                {events.map((event) => (
-                  <div key={event.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-navy">{event.publicId} · {formatDate(event.createdAt)}</p>
-                      <p className="text-xs text-muted">{event.locationStatus === 'CAPTURED' ? event.formattedAddress || 'Location captured' : 'Location unavailable'} · {event.helperName}</p>
-                    </div>
-                    <span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass(event.status)}`}>{event.status}</span>
-                  </div>
-                ))}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-navy">Emergency helper</h2>
+                <p className="mt-1 text-sm text-muted">
+                  This is the contact who receives the emergency link by SMS.
+                </p>
               </div>
-            ) : <p className="mt-3 text-sm text-muted">No emergency events yet.</p>}
+              {hasProfile && !editing ? (
+                <Button variant="secondary" onClick={() => setEditing(true)}>Edit</Button>
+              ) : null}
+            </div>
+
+            {hasProfile && !editing ? (
+              <div className="mt-4 space-y-2 text-sm">
+                <p><span className="font-medium text-navy">Name:</span> {data?.profile?.helperName}</p>
+                <p><span className="font-medium text-navy">Phone:</span> {data?.profile?.helperPhone}</p>
+                <p><span className="font-medium text-navy">Your phone:</span> {data?.profile?.patientPhone || 'Not provided'}</p>
+                <p className="text-xs text-muted">
+                  {!data?.smsStatus.enabled
+                    ? 'SMS is disabled in this environment. The secure emergency link is still created; share it with your helper. Call 112 for immediate help.'
+                    : data.smsStatus.dryRun
+                      ? 'SMS is in safe dry-run mode. No real SMS will be sent; the emergency link will still be created.'
+                      : smsReady
+                        ? 'One SMS is sent automatically after emergency details are processed.'
+                        : 'SMS is not configured. Call 112 and your helper directly.'}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <label className="block text-sm font-medium text-navy">
+                  Helper name
+                  <input value={form.helperName} onChange={(event) => setForm({ ...form, helperName: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="Asha Sharma" />
+                </label>
+                <label className="block text-sm font-medium text-navy">
+                  Helper phone
+                  <input value={form.helperPhone} onChange={(event) => setForm({ ...form, helperPhone: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="+919876543210" />
+                </label>
+                <label className="block text-sm font-medium text-navy">
+                  Your phone
+                  <input value={form.patientPhone} onChange={(event) => setForm({ ...form, patientPhone: event.target.value })} className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm" placeholder="+919876543210" />
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-border bg-page p-3 text-sm text-body">
+                  <input type="checkbox" checked={form.consentConfirmed} onChange={(event) => setForm({ ...form, consentConfirmed: event.target.checked })} className="mt-0.5" />
+                  <span>My helper has agreed to be contacted and to receive my emergency location and callback details.</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={saveProfile} loading={saving} disabled={!form.helperName.trim() || !form.helperPhone.trim() || !form.consentConfirmed}>
+                    Save helper
+                  </Button>
+                  {hasProfile ? <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button> : null}
+                </div>
+              </div>
+            )}
           </Card>
         </>
       )}
 
       <Card className="flex items-start gap-3 border-warning/30 bg-warning-bg p-4 text-sm text-warning">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>If you are in immediate danger, call 112 now. Do not wait for this page, a helper, or an ambulance directory entry.</p>
+        <p>If you are in immediate danger, call 112 now. Do not wait for this page or a helper alert.</p>
       </Card>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Send an emergency SOS now?"
+        description="This creates a new emergency event, tries to capture your current location, and alerts your saved helper. Only use this for a real emergency. If you are in immediate danger, call 112."
+        confirmLabel="Send SOS now"
+        loading={activating}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void activateSos();
+        }}
+        onCancel={() => setConfirmOpen(false)}
+      />
+
+    </div>
+  );
+}
+
+function ProgressRow({
+  done,
+  failed,
+  label,
+  detail,
+}: {
+  done: boolean;
+  failed?: boolean;
+  label: string;
+  detail: string;
+}) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-border p-3">
+      {done ? (
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+      ) : failed ? (
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+      ) : (
+        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-teal" />
+      )}
+      <div>
+        <p className="text-xs font-semibold text-navy">{label}</p>
+        <p className="mt-0.5 text-xs text-muted">{detail}</p>
+      </div>
     </div>
   );
 }

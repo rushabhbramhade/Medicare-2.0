@@ -1,19 +1,19 @@
 # Medicare AI 2.0 — completion report
 
-Date: 2026-12-13
+Date: 2026-12-14
 Status: All phases, including the Emergency, Medicine, and Doctor Intelligence packs, implemented and verified. Stack runs locally on web `12000`, API `12001`, AI `8000`.
 
 ## Delivered
 
 - **Phase 1 — Hospital Intelligence:** location search, radius, Leaflet map, list/map selection, details panel, directions, provider fallback (Google Places → Nominatim → Overpass), loading/empty/error states, and a visible data disclaimer. The OpenStreetMap fallback maps phone, email, website, operator, emergency department, beds, opening hours and specialties when the source provides them, and resolves an exact named hospital (for example `Asian Heart Institute`) as the first result instead of relying only on name-matched POI search.
-- **Phase 2 — Vault AI Analyzer:** consent-gated analysis, server-side text extraction (PDF/TXT/images with OCR when available), printed-range lab parsing, cautious findings, red-flag guidance, and loading/error/partial states. Documents are never sent to the provider automatically. Scanned images and scanned PDFs use Tesseract; `scripts/install-ocr.sh` installs the system packages, and the analyzer status reports `ocrAvailable` honestly.
+- **Phase 2 — Vault AI Analyzer:** consent-gated analysis, server-side text extraction (PDF/TXT/images with OCR when available), printed-range lab parsing, cautious findings, red-flag guidance, and loading/error/partial states. Documents are never sent to the provider automatically. Scanned images and scanned PDFs use Tesseract; `scripts/install-ocr.sh` installs the system packages, `scripts/start-all.sh` auto-installs them when missing, and the analyzer status reports `ocrAvailable` honestly.
 - **Phase 3 — iCare attachments and voice:** attachment picker with size/type validation and explicit consent, server extraction, browser speech recognition with editable transcript, typed-input fallback, and the existing text chat preserved.
 - **Phase 4 — Symptom intake:** typed request/response schemas, symptom extraction that preserves user wording, bounded follow-up questions, duplicate-question prevention, reviewed red-flag ordering, emergency guidance first, and an editable summary with a disclaimer.
 - **Phase 5 — Persistence and privacy:** owner-scoped analysis persistence, Vault History UI, delete-document cleanup of analyses, RLS policies in `0002_enhancements.sql`, and two-user isolation checks. Documents and analyses stay in private Storage buckets.
 - **Phase 6 — Integration, security and QA:** typecheck/build/test runs, smoke and API integration checks, browser regression checks, secret scanning, private-bucket verification, and documentation.
 - **Emergency Intelligence:** helper profile with consent, timestamped SOS event, Google-only nearby hospital lookup, verified ambulance directory, 24-hour helper token, honest notification status, and no demo ambulances.
 - **Medicine Intelligence:** live RxNav/RxNorm, openFDA, and DailyMed search with per-source provenance; label detail; comparison; prescription review with explicit `reviewed` confirmation; My Medicines and reminders; NPPA link-only price references. The demo catalogue was removed.
-- **Doctor Intelligence:** provider onboarding, source-labelled profiles, weekly schedules and exceptions, generated availability, idempotent appointment requests, reviewer verification with NMC NMR references, and admin audit. Demo doctors and demo slots were removed.
+- **Doctor Intelligence:** provider onboarding, source-labelled profiles, weekly schedules and exceptions, generated availability, idempotent appointment requests, reviewer verification with NMC NMR references, and admin audit. Clearly labeled demo doctors, clinics, and schedule rules are seeded when the directory is empty and `DOCTOR_DEMO_SEED` is not `false`; demo profiles cannot be verified.
 
 ## Verification
 
@@ -21,9 +21,11 @@ Status: All phases, including the Emergency, Medicine, and Doctor Intelligence p
 | --- | --- | --- |
 | TypeScript / API build | `npm run typecheck` | Pass |
 | Production build | `npm run build` | Pass (Next 15 + Nest) |
-| AI unit tests | `cd apps/ai-service && .venv/bin/python -m pytest -q` | 29 passed |
+| AI unit tests | `cd apps/ai-service && .venv/bin/python -m pytest -q` | 39 passed |
 | API smoke | `SMOKE_TOKEN=... bash scripts/smoke-test.sh` | 7/7 passed |
 | Intelligence API checks | `SMOKE_TOKEN=... bash scripts/test-intelligence.sh` | 8/8 passed |
+| Doctor booking flow | demo search → profile → slot request → doctor accept → patient cancel | Pass |
+| Medicine save/reminder | live web product → My Medicines → reminder → taken | Pass |
 | Health | `bash scripts/check-health.sh` | AI ok, API ok, web 200 |
 | OCR end-to-end | upload PNG → `POST /vault/documents/:id/analyze` | `201 completed`, method `image_ocr`, 37 chars, confidence 95.7 |
 | Hospital exact match | `GET /hospitals/search?location=Asian Heart Institute Mumbai` | `Asian Heart Institute` first at 0 m with website, email and cardiology; response 0.9 s |
@@ -41,8 +43,9 @@ Status: All phases, including the Emergency, Medicine, and Doctor Intelligence p
 - Provider errors: 429, timeout and malformed JSON map to safe retry/provider errors; unit tests cover them.
 - Medicine search returned 25 live RxNorm/openFDA results for `acetaminophen`; the detail page and comparison rendered source metadata and disclaimers.
 - Doctor provider apply → reviewer verification → search → weekly schedule → 36 generated slots → appointment `201` → idempotent replay `201` → duplicate slot `409`; test records were removed afterwards.
-- Emergency SOS created an event, returned a helper link, and Google Places rejected the supplied referer-restricted key; the API returned `available: false` with an honest message and no OSM fallback. Ambulance directory contains only the verified 108 entry.
-- Browser checks covered login, dashboard, medicines search/detail, doctor profile/booking, admin workspace, emergency SOS/helper, appointments, and empty states.
+- Emergency SOS created an event, returned a helper link, resolved a nearby hospital through Google Places, and recorded Twilio SMS status honestly (`DRY_RUN` in the safe default configuration; `PROVIDER_ACCEPTED` when live test sending is enabled). The public helper page loaded the same event. Ambulance directory contains only the verified 108 entry.
+- Browser checks covered login, dashboard, medicines search/detail, doctor profile/booking, doctor workspace, admin workspace, emergency SOS/helper, location-unavailable SOS, and empty states.
+- Emergency verification on 2026-12-14 (final automatic flow): with browser geolocation blocked, one Activate SOS click retried GPS for up to 60 seconds with a visible countdown, then automatically geocoded the saved profile city (`Mumbai`) as an approximate location. The event was enriched to JJ Hospital Mumbai and the verified 108 ambulance, generated the secure `/e/<token>` link, and sent one live Twilio SMS that Twilio reported `delivered`. The helper view showed honest unavailable text and no fake hospital when location was missing. A later six-segment SMS was carrier-filtered with Twilio error 30044, so the body was shortened to four lines/two segments and the segment cap was lowered to three; the shortened SMS was then reported `delivered` by Twilio. Cancelling the SOS revoked the helper link and showed the cancellation notice.
 
 ### Security checks
 
@@ -75,7 +78,7 @@ API details are in [`docs/api.md`](api.md). Run and architecture notes are in `A
 
 - **`0002_enhancements.sql` is not applied to the current Supabase project** because the available keys do not allow DDL. Consented analyses are stored as JSON in the private `medical-analyses-private` bucket and the History view works. Applying the migration in the SQL editor switches new writes to `document_analyses`; reads merge the table and the bucket by id, so earlier storage-backed analyses stay visible.
 - Clinical review of red-flag rules and wording is still required before production (Phase 4, task 10).
-- The supplied Google key is referer-restricted. Server calls to Places and Geocoding return `REQUEST_DENIED`/`PERMISSION_DENIED`, so emergency hospital lookup shows an honest unavailable state and the general hospital page falls back to OSM. A server-unrestricted key is required for Google hospital results. The browser map uses OSM tiles because `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
+- The supplied Google server key works for Places when `GOOGLE_MAPS_REFERER` matches the key restrictions. If Google rejects it, the UI shows an honest unavailable state and OSM remains the fallback. The browser map uses OSM tiles because `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
 - ABDM HPR and UHI adapters are present but report `not_configured` until credentials and participant onboarding are issued. NMC NMR verification is manual reviewer entry, not automated scraping.
 - Medicine reference data is US-centric (RxNorm/openFDA/DailyMed). Indian approval, availability, and pricing must be confirmed with CDSCO/NPPA and a licensed pharmacy; the UI states this.
 - Voice dictation depends on the browser Web Speech API. Unsupported browsers use the typed-input fallback.
@@ -97,11 +100,11 @@ API details are in [`docs/api.md`](api.md). Run and architecture notes are in `A
 
 ## Intelligence modules (Emergency, Medicine, Doctor)
 
-Status: implemented and verified on 2026-12-13. The existing Hospital Intelligence, Vault, iCare, and Profile flows were preserved and re-checked.
+Status: implemented and verified on 2026-12-14. The existing Hospital Intelligence, Vault, iCare, and Profile flows were preserved and re-checked.
 
 ### Delivered
 
-- **Emergency Intelligence:** consent-gated helper profile, one-tap SOS with event-first creation and idempotency, optional browser location, 24-hour hashed helper links, public helper view, honest notification status (`NOT_CONFIGURED` unless FCM is configured), Google Maps Platform-only hospital lookup (no OSM/Nominatim/Overpass fallback), verified ambulance directory, and cancel flow.
+- **Emergency Intelligence:** consent-gated helper profile, one-click SOS with bounded high-accuracy GPS retry, a low-accuracy network-location fallback, and a five-minute last-known fallback, automatic profile/location/hospital/ambulance processing, an immediately returned 24-hour helper link, public helper view that refreshes every 5 seconds, Twilio Programmable SMS sent only after enrichment and link generation, honest acceptance/delivery status, a manual Retry SMS action with no automatic retries, Google Maps Platform-only hospital lookup (no OSM/Nominatim/Overpass fallback), verified ambulance directory, cancel flow, and call links at all times. There is no manual location input. Activate SOS immediately triggers the browser location permission request and shows an in-app instruction if permission is blocked. After a 60-second GPS collection window, the app falls back to a recent last-known fix or the saved profile city, clearly labelled as approximate.
 - **Medicine Intelligence:** live RxNorm/openFDA/DailyMed search with source metadata, search/detail/compare, official NPPA/CDSCO price references, pharmacy lookup, prescription upload to private storage, OCR candidate extraction with confidence, mandatory human review before creating `My Medicines`, reminders with manual taken/skipped acknowledgement, and delete cleanup.
 - **Doctor Intelligence:** specialty directory, published-profile search, AI specialty suggestion validated against the approved list with emergency short-circuit, demo/verified/pending labels, clinic map, 14-day availability, appointment requests with conflict prevention, doctor/admin accept/decline, and patient cancellation.
 - **Admin workspace:** verification queue, publish/suspend/archive, audited verification decisions, ambulance create/verify/disable, and audit log. Access is controlled by `ADMIN_EMAILS`/`DOCTOR_EMAILS` or an explicit role.
@@ -114,12 +117,12 @@ Status: implemented and verified on 2026-12-13. The existing Hospital Intelligen
 | API build (`npm --workspace apps/api run build`) | Pass |
 | Web typecheck (`npm --workspace apps/web run typecheck`) | Pass |
 | Production web build (`npm --workspace apps/web run build`) | Pass, 23 routes including all new pages |
-| AI tests (`cd apps/ai-service && .venv/bin/python -m pytest -q`) | 29 passed |
+| AI tests (`cd apps/ai-service && .venv/bin/python -m pytest -q`) | 39 passed |
 | New-module API smoke (emergency, medicine, doctor, appointments, admin) | 30/30 passed |
 | Legacy smoke suite (`scripts/smoke-test.sh`) | 7/7 passed |
 | Backend smoke suite (earlier run) | 31/31 passed |
 | Isolation/idempotency/admin suite | 32/32 passed after the verification-status fix |
-| Browser QA | Dashboard, Emergency SOS + helper view + invalid link, Medicines search/detail/compare/prices, Prescription scanner, My Medicines, Doctors + AI suggestion, Doctor profile + booking, Appointments + admin accept, Admin queue/ambulance/audit, Hospitals, Vault, iCare, Profile all render |
+| Browser QA | Dashboard, Emergency SOS + helper view + invalid link, Medicines search/detail/compare/prices, Prescription scanner, My Medicines, Doctors + AI suggestion, Doctor profile + booking, Doctor workspace + admin accept, Admin queue/ambulance/audit, Hospitals, Vault, iCare, Profile all render |
 | Vault AI Analyzer (text lab report) | `completed`; OpenRouter decisions model returned 3 findings; document and analysis deleted cleanly |
 | iCare attachment chat | `201`; 145 text characters extracted and answered by Gemini; existing text chat still works |
 
@@ -129,8 +132,12 @@ Key checks included: two-user 404 isolation for SOS, prescriptions, and medicine
 
 - `ADMIN_EMAILS=demo@medicare.ai` is set in the local `.env` so the demo account can review the admin workspace. Remove or replace it before production.
 - `APP_BASE_URL` is set to the public workspace URL so helper links are usable from a phone.
-- Google Maps server key is configured but the supplied key currently returns `403 PERMISSION_DENIED` for Places. Hospital and pharmacy lookups therefore show an honest unavailable state where Google is required, and hospital search falls back to OpenStreetMap with source-labelled data. Emergency never falls back to OSM. To enable Google place data, enable the Places API (New) for the key and add a browser-restricted key to `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` for browser maps.
-- Email is not configured; booking and verification messages are written to the demo outbox. FCM is not configured; SOS notification status is `NOT_CONFIGURED`.
+- Google Maps server key is configured and Places calls succeed when `GOOGLE_MAPS_REFERER` matches the key restrictions. If Google rejects the key, the UI shows an honest unavailable state and hospital search falls back to source-labelled OpenStreetMap data; emergency never falls back to OSM. The browser map still uses OSM tiles because `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is empty.
+- Email is not configured; booking and verification messages are written to the demo outbox.
+- Twilio Programmable SMS is the emergency helper notification provider. The API sends one SMS per SOS to the saved helper phone with a secure time-limited link, only after enrichment completes. The SMS body includes the patient name, patient call number, secure location/hospital link, and the 108 ambulance fallback.
+- Twilio credentials are server-side only. The template defaults are `TWILIO_ENABLED=false` and `TWILIO_DRY_RUN=true`; the local demo `.env` uses `TWILIO_ENABLED=true` with `TWILIO_DRY_RUN=false`, test mode off, and a 3-per-day cap. `npm run test:sms` uses a mocked Twilio client. Provider acceptance is not delivery, and the UI always keeps call links available.
+- Live verification on 2026-12-14 sent test SMS through the Twilio trial account to the verified test handset. Twilio reported `delivered`, and the status callback updated each event from queued to delivered. The local demo `.env` uses `TWILIO_ENABLED=true` with `TWILIO_DRY_RUN=false`, test mode off, and a 3-per-day cap. A six-segment body was carrier-filtered with error 30044; the four-line body is two segments and was delivered. A Twilio trial account can send only to verified destination numbers, so verify the helper in the Twilio console before testing a new number.
+- The patient My appointments page and navigation entry were removed at the user's request. Booking, doctor decisions, and patient cancellation APIs remain available for compatibility.
 - `supabase/migrations/0003_intelligence_modules.sql` provisions the production tables. The current demo uses `apps/api/.data` because the available keys do not allow DDL. The JSON store is durable and owner-scoped; the migration is ready for the SQL editor.
-- Doctor and ambulance seed records are demo fixtures. They are labelled as such and must not be used for real care.
+- Doctor demo fixtures are labelled `demo` and cannot be verified. They are interface fixtures only and must not be used for real care. Set `DOCTOR_DEMO_SEED=false` and remove them for production. Ambulance seed records remain labelled and verified-only where applicable.
 

@@ -37,3 +37,7 @@ coverage/
 
 # local demo data store
 .data/
+
+# local secret files
+secrets/*.json
+!secrets/README.md

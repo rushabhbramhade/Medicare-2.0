@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AlertTriangle, ExternalLink, MapPin, Phone, ShieldCheck } from 'lucide-react';
 import { Brand } from '@/components/brand';
@@ -24,24 +24,45 @@ export default function EmergencyHelperPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const loadEvent = useCallback(async (initial: boolean) => {
+    const base = process.env.NEXT_PUBLIC_API_BASE || '/backend';
+    const suffix = initial ? '' : '?refresh=1';
+    const response = await fetch(`${base}/emergency/share/${encodeURIComponent(token)}${suffix}`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.message || 'This emergency link is invalid or has expired.');
+    }
+    setEvent(data as SharedEmergencyEvent);
+    setError('');
+  }, [token]);
+
   useEffect(() => {
     if (!token) {
       setError('This emergency link is invalid.');
       setLoading(false);
       return;
     }
-    const base = process.env.NEXT_PUBLIC_API_BASE || '/backend';
-    fetch(`${base}/emergency/share/${encodeURIComponent(token)}`)
-      .then(async (response) => {
-        const data = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(data?.message || 'This emergency link is invalid or has expired.');
-        }
-        setEvent(data as SharedEmergencyEvent);
-      })
+    setLoading(true);
+    loadEvent(true)
       .catch((err) => setError(err instanceof Error ? err.message : 'This emergency link is invalid or has expired.'))
       .finally(() => setLoading(false));
-  }, [token]);
+  }, [token, loadEvent]);
+
+  useEffect(() => {
+    if (!token || !event || event.status !== 'ACTIVE') return;
+    const refresh = () => {
+      void loadEvent(false).catch(() => undefined);
+    };
+    const timer = window.setInterval(refresh, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [token, event?.status, loadEvent]);
 
   return (
     <div className="min-h-screen bg-page px-4 py-8 sm:px-6">
@@ -87,9 +108,16 @@ export default function EmergencyHelperPage() {
                   <p className="mt-1 text-sm text-body">
                     {event.locationStatus === 'CAPTURED'
                       ? event.formattedAddress || `${event.latitude?.toFixed(5)}, ${event.longitude?.toFixed(5)}`
-                      : 'Location was not available'}
+                      : event.locationStatus === 'PENDING'
+                        ? 'Location is being captured…'
+                        : 'Location was not available. Call the patient and ask for their location.'}
                   </p>
-                  {event.accuracyMeters != null ? <p className="mt-1 text-xs text-muted">Accuracy about {Math.round(event.accuracyMeters)} m</p> : null}
+                  {event.latitude != null && event.longitude != null ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {event.latitude.toFixed(5)}, {event.longitude.toFixed(5)}
+                      {event.accuracyMeters != null && event.accuracyMeters > 0 ? ` · accuracy about ${Math.round(event.accuracyMeters)} m` : ''}
+                    </p>
+                  ) : null}
                   {event.googleMapsUrl ? (
                     <a href={event.googleMapsUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
                       <MapPin className="h-4 w-4" /> Open Google Maps <ExternalLink className="h-3.5 w-3.5" />
@@ -105,17 +133,70 @@ export default function EmergencyHelperPage() {
                   ) : (
                     <p className="mt-2 text-sm text-muted">The patient did not share a phone number.</p>
                   )}
-                  <a href="tel:112" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-error">
-                    <Phone className="h-4 w-4" /> Call 112
-                  </a>
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    <a href="tel:112" className="inline-flex items-center gap-2 text-sm font-semibold text-error">
+                      <Phone className="h-4 w-4" /> Call 112
+                    </a>
+                    <a href="tel:108" className="inline-flex items-center gap-2 text-sm font-semibold text-error">
+                      <Phone className="h-4 w-4" /> Call Ambulance (108)
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Nearest hospital (Google Places)</p>
+                  {event.nearestHospitalName ? (
+                    <>
+                      <p className="mt-1 text-sm font-semibold text-navy">{event.nearestHospitalName}</p>
+                      <p className="mt-1 text-xs text-muted">{event.nearestHospitalAddress || 'Address not returned'}</p>
+                      {event.nearestHospitalPhone ? (
+                        <div className="mt-2 flex flex-wrap gap-3">
+                          <a href={`tel:${event.nearestHospitalPhone}`} className="inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                            <Phone className="h-3.5 w-3.5" /> Call hospital
+                          </a>
+                          {event.nearestHospitalMapsUrl ? (
+                            <a href={event.nearestHospitalMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                              <MapPin className="h-3.5 w-3.5" /> Hospital map <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted">Hospital phone not returned. Confirm locally.</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted">
+                      No hospital result is available without a location. Call the patient to ask for their location, or
+                      call 112.
+                    </p>
+                  )}
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Verified ambulance contact</p>
+                  {event.ambulancePhone ? (
+                    <>
+                      <p className="mt-1 text-sm font-semibold text-navy">{event.ambulanceName || 'Verified directory contact'}</p>
+                      <a href={`tel:${event.ambulancePhone}`} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                        <Phone className="h-3.5 w-3.5" /> Call {event.ambulancePhone}
+                      </a>
+                      <p className="mt-1 text-xs text-muted">Last verified {formatDate(event.ambulanceLastVerifiedAt)}</p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted">
+                      Local ambulance matching needs a location. Call 108 or 112 now.
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="mt-4 rounded-lg border border-border p-3 text-xs text-muted">
                 <p className="font-semibold text-navy">Notification status</p>
-                <p className="mt-1">{event.notificationMessage}</p>
+                <p className="mt-1">SMS: {event.smsStatusMessage}</p>
                 <p className="mt-2">This link expires {formatDate(event.expiresAt)}. Only limited event details are shown.</p>
               </div>
+
             </Card>
 
             <Alert variant="warning" title="What this link does not do">

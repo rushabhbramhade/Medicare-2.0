@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
-const PROTECTED = ['/dashboard', '/hospitals', '/vault', '/icare', '/profile'];
+const PROTECTED = ['/dashboard', '/hospitals', '/vault', '/icare', '/profile', '/settings', '/emergency/incidents'];
 const AUTH_PAGES = ['/login', '/signup'];
 
 export async function updateSession(request: NextRequest) {

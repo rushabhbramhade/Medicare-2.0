@@ -1,10 +1,12 @@
 # Doctor Intelligence — Real-Data Phase 0 Audit
 
+> Historical audit of the pre-fix implementation. Current behavior is summarized in `docs/completion-report.md`.
+
 Date: 2026-12-13
 
 ## Existing implementation
 
-- Pages: `/doctors`, `/doctors/[id]`, `/doctors/compare`, `/appointments`, `/admin`.
+- Pages: `/doctors`, `/doctors/[id]`, `/doctors/compare`, `/doctor/workspace`, `/admin`. The patient `/appointments` page and navigation entry were removed; appointment APIs remain for compatibility.
 - API: `apps/api/src/doctor/doctor.controller.ts`, `doctor-admin.controller.ts`, `appointments.controller.ts`.
 - Store: `doctor-directory`, `appointments`, `doctor-extra-slots`, `doctor-notifications` in `apps/api/.data`.
 - Existing routes: search, profile, availability, locations, specialty suggestion, profile submission, doctor appointments, admin verification/status/availability, appointment create/list/get/decision/cancel.

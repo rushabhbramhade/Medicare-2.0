@@ -36,6 +36,7 @@ const NAV = [
 ];
 
 const ADMIN_NAV = { href: '/admin', label: 'Admin workspace', icon: ShieldCheck };
+const DOCTOR_NAV = { href: '/doctor/workspace', label: 'Doctor workspace', icon: Stethoscope };
 
 function initials(name: string, email: string): string {
   const source = name?.trim() || email?.split('@')[0] || 'P';
@@ -100,7 +101,11 @@ export function AppShell({
       .catch(() => setRoles(null));
   }, []);
 
-  const navItems = roles?.isAdmin ? [...NAV, ADMIN_NAV] : NAV;
+  const navItems = [
+    ...NAV,
+    ...(roles?.isDoctor || roles?.isAdmin ? [DOCTOR_NAV] : []),
+    ...(roles?.isAdmin ? [ADMIN_NAV] : []),
+  ];
   const current = navItems.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
 
   useEffect(() => {

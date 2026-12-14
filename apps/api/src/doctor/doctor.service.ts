@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../common/audit.service';
@@ -36,6 +37,9 @@ import {
   AvailabilityException,
   AvailabilityRule,
   Clinic,
+  DEMO_CLINICS,
+  DEMO_DOCTORS,
+  DEMO_SCHEDULE_RULES,
   DoctorRecord,
   SPECIALTIES,
   Specialty,
@@ -98,7 +102,7 @@ const DISCLAIMER =
   'Doctor Intelligence helps you discover and request appointments. It is not a diagnosis or a guarantee of availability, credential status, or clinical suitability.';
 
 @Injectable()
-export class DoctorService {
+export class DoctorService implements OnModuleInit {
   private readonly logger = new Logger(DoctorService.name);
   private readonly clinicCache = new Map<string, Clinic>();
 
@@ -113,6 +117,28 @@ export class DoctorService {
     private readonly nmr: NmrAdapter,
     private readonly google: GoogleMapsService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if ((this.config.get<string>('DOCTOR_DEMO_SEED') || 'true').toLowerCase() === 'false') return;
+    const [doctors, clinics, rules] = await Promise.all([
+      this.store.read<DoctorRecord[]>(DOCTOR_DIRECTORY_KEY, []),
+      this.store.read<Clinic[]>(DOCTOR_CLINICS_KEY, []),
+      this.store.read<AvailabilityRule[]>(SCHEDULE_RULES_KEY, []),
+    ]);
+    let seededDemo = false;
+    if (!doctors.length && !clinics.length) {
+      await Promise.all([
+        this.store.write(DOCTOR_DIRECTORY_KEY, DEMO_DOCTORS),
+        this.store.write(DOCTOR_CLINICS_KEY, DEMO_CLINICS),
+      ]);
+      seededDemo = true;
+      this.logger.log('Seeded clearly labeled demo doctor fixtures.');
+    }
+    if (!rules.length && seededDemo) {
+      await this.store.write(SCHEDULE_RULES_KEY, DEMO_SCHEDULE_RULES);
+    }
+    await this.loadClinics();
+  }
 
   specialties(): { items: Specialty[] } {
     return { items: SPECIALTIES.filter((item) => item.isActive) };
@@ -192,16 +218,29 @@ export class DoctorService {
         if (dto.consultationType && !doctor.consultationTypes.includes(dto.consultationType)) return false;
         return true;
       });
+    const dateFilter = dto.date?.slice(0, 10);
+    const withDate = dateFilter
+      ? (
+          await Promise.all(
+            matched.map(async (doctor) => {
+              const slots = await this.availabilitySlots(doctor);
+              return slots.some((slot) => localDateKey(new Date(slot.startAt), this.clinic(slot.clinicId)?.timezone || doctor.timezone || 'Asia/Kolkata') === dateFilter)
+                ? doctor
+                : null;
+            }),
+          )
+        ).filter(Boolean) as DoctorRecord[]
+      : matched;
     const page = Math.max(1, dto.page || 1);
     const limit = Math.min(50, Math.max(1, dto.limit || 10));
     const start = (page - 1) * limit;
-    const items = matched.slice(start, start + limit);
+    const items = withDate.slice(start, start + limit);
     return {
       items: items.map((doctor) => this.publicDoctor(doctor)),
       page,
-      hasMore: start + limit < matched.length,
-      total: matched.length,
-      sources: this.sourceStatuses(matched.length, retrievedAt),
+      hasMore: start + limit < withDate.length,
+      total: withDate.length,
+      sources: this.sourceStatuses(withDate.length, retrievedAt),
       coverage: {
         complete: false,
         message:
@@ -808,6 +847,7 @@ export class DoctorService {
     const directory = await this.directory();
     const doctor = directory.find((item) => item.id === id);
     if (!doctor) throw new NotFoundException('Doctor profile not found.');
+    if (doctor.isDemo) throw new BadRequestException('Demo profiles cannot be verified. They are interface fixtures only.');
     if (dto.status === 'verified' && (!dto.sourceName?.trim() || !dto.sourceReference?.trim())) {
       throw new BadRequestException(
         'A verification decision needs the official source name and a source reference. Do not verify without evidence.',
@@ -981,7 +1021,7 @@ export class DoctorService {
   private async directory(): Promise<DoctorRecord[]> {
     const list = await this.store.read<DoctorRecord[]>(DOCTOR_DIRECTORY_KEY, []);
     await this.loadClinics();
-    return list.filter((doctor) => !doctor.isDemo);
+    return list;
   }
 
   private async loadClinics(): Promise<void> {

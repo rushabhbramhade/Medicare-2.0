@@ -80,16 +80,20 @@ NestJS validation returns `400` with `{ message, error, statusCode }`. Missing o
 | Method | Path | Body / query | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/v1/emergency/profile` | — | Owner-scoped helper profile |
-| PUT | `/api/v1/emergency/profile` | `{ helperName, helperPhone, helperWhatsApp?, relationship?, patientPhone?, consentConfirmed: true }` | Consent is mandatory |
-| POST | `/api/v1/emergency/events` | `{ location?: { latitude, longitude, accuracyMeters?, capturedAt?, source? } }` + `Idempotency-Key` header | Creates the event first; location is optional. Repeat key within 2 minutes returns the same event |
+| PUT | `/api/v1/emergency/profile` | `{ helperName, helperPhone, relationship?, patientPhone?, consentConfirmed: true }` | Consent is mandatory |
+| POST | `/api/v1/emergency/geocode` | `{ query }` | Owner only. Geocodes the saved profile city for the automatic approximate-location fallback after the 60-second GPS window |
+| POST | `/api/v1/emergency/events` | `{ location?: { latitude, longitude, accuracyMeters?, capturedAt?, source?, formattedAddress? }, locationUnavailable?: true }` + `Idempotency-Key` header | Creates the event and secure link, then enriches location/hospital/ambulance and sends one SMS. Repeat key within 2 minutes returns the same event |
+| POST | `/api/v1/emergency/events/:id/retry-sms` | — | Owner only. Manual retry after a failed/disabled/dry-run SMS; no automatic retries |
 | GET | `/api/v1/emergency/events/:id` | — | Owner only |
 | POST | `/api/v1/emergency/events/:id/cancel` | `{ reason? }` | Owner only |
 | GET | `/api/v1/emergency/events/:id/hospitals` | — | Google Places only. Returns `available: false` with a safe message when Google is not configured/rejects the key; never falls back to OSM |
 | GET | `/api/v1/emergency/ambulances` | `city?`, `eventId?` | Verified, active directory entries only |
-| POST | `/api/v1/notifications/devices` | `{ token, platform, deviceId? }` | Registers an FCM device for future SOS notifications |
-| GET | `/api/v1/emergency/share/:token` | — | Public helper view; token is time-limited and shows limited fields only |
+| GET | `/api/v1/emergency/incidents/:id` | — | Authenticated helper incident view. Allowed for the owner, an admin, or a helper whose account phone matches the event helper phone |
+| GET | `/api/v1/emergency/sms-status` | — | Twilio readiness without credentials |
+| GET | `/api/v1/emergency/share/:token` | — | Public helper view; token is time-limited and shows limited fields only. Add `?refresh=1` for polling without writing another `EVENT_OPENED` audit |
+| POST | `/api/v1/webhooks/twilio/message-status` | Twilio form payload | Public Twilio delivery callback. Validates `X-Twilio-Signature` against `TWILIO_STATUS_CALLBACK_URL` |
 
-The SOS response includes `helperUrl` and a `shareToken`; only a hash of the token is stored. Automatic push is reported as `NOT_CONFIGURED` unless FCM credentials are configured. Medicare AI never claims that help was dispatched.
+Send `{ reactivate: true }` with a fresh `Idempotency-Key` to close the recent event and create a new SOS event. The SOS response includes `helperUrl` and a `shareToken`; only a hash of the token is stored. One Twilio SMS is attempted to the saved helper phone with a short `/e/<token>` link when `TWILIO_DRY_RUN=false`; dry-run records `DRY_RUN` without calling Twilio. When GPS is unavailable after a 60-second collection window, the browser calls `/emergency/geocode` with the saved profile city and uses that city centroid as an approximate location. `PROVIDER_ACCEPTED` means Twilio accepted the request, not that the helper received or read it. `DELIVERED` means Twilio's carrier callback reported delivery. Medicare AI never claims that help was dispatched.
 
 ## Medicine Intelligence
 

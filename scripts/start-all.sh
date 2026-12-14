@@ -17,8 +17,11 @@ if [ ! -d "$ROOT/apps/web/.next" ]; then
   exit 1
 fi
 if ! command -v tesseract >/dev/null 2>&1; then
-  echo "Warning: Tesseract is not installed. Text PDFs/TXT still work, but scanned images and scanned PDFs cannot be read."
-  echo "Install it with: bash scripts/install-ocr.sh"
+  echo "Tesseract is missing; installing OCR packages..."
+  bash "$ROOT/scripts/install-ocr.sh" || {
+    echo "Warning: Tesseract could not be installed. Text PDFs/TXT still work, but scanned images and scanned PDFs cannot be read."
+    echo "Install it manually with: bash scripts/install-ocr.sh"
+  }
 fi
 
 ( cd "$ROOT/apps/ai-service" && . .venv/bin/activate && uvicorn app.main:app --host 0.0.0.0 --port 8000 > "$LOG_DIR/ai.log" 2>&1 & echo $! > "$LOG_DIR/ai.pid" )
