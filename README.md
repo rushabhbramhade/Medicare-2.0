@@ -86,8 +86,6 @@ Admin users additionally see the Admin workspace.
 
 ## Screenshots
 
-> Screenshots are **not committed yet**. Capture them from a running stack (`bash scripts/start-all.sh`), save them under `docs/screenshots/`, and replace the placeholders below.
-
 | Screen | Route | File to add | What to show |
 | --- | --- | --- | --- |
 | Dashboard | `/dashboard` | `docs/screenshots/dashboard.png` | Module cards, greeting, SOS entry point |
@@ -103,7 +101,16 @@ Admin users additionally see the Admin workspace.
 | Admin workspace | `/admin` | `docs/screenshots/admin.png` | Verification queue and audit log |
 | Mobile responsive | any | `docs/screenshots/mobile.png` | Dashboard and SOS at ~390px width |
 
-Guidelines: no real patient data, no visible phone numbers (masked only), no tokens or helper links that are still valid.
+<img width="1710" height="1022" alt="Screenshot 2026-12-15 at 9 34 40 AM" src="https://github.com/user-attachments/assets/3d7d029c-6830-46a1-807a-0e5aeb296ee2" />
+<img width="1710" height="1023" alt="Screenshot 2026-12-15 at 9 36 37 AM" src="https://github.com/user-attachments/assets/97afeaf0-fd91-4ac3-a6df-9180c160bce6" />
+<img width="1710" height="1023" alt="Screenshot 2026-12-15 at 9 37 02 AM" src="https://github.com/user-attachments/assets/a560b9d6-a0a5-4ab4-93d4-cd4332368838" />
+<img width="1710" height="1023" alt="Screenshot 2026-12-15 at 9 37 41 AM" src="https://github.com/user-attachments/assets/1b6e4154-afdf-47d7-8f5d-a994d949c89d" />
+<img width="1710" height="1022" alt="Screenshot 2026-12-15 at 9 38 02 AM" src="https://github.com/user-attachments/assets/c31107bc-fab8-47ce-8c5d-179d0824990a" />
+<img width="1710" height="1024" alt="Screenshot 2026-12-15 at 9 38 16 AM" src="https://github.com/user-attachments/assets/9a86af9c-8abc-4889-9d9a-0de0ee72ebd6" />
+<img width="1710" height="1022" alt="Screenshot 2026-12-15 at 9 42 06 AM" src="https://github.com/user-attachments/assets/21df944d-e342-4dd5-929c-21e08646309c" />
+
+
+
 
 ---
 
