@@ -54,6 +54,8 @@ Nearby hospital search, radius, Leaflet map, list/map selection, details panel, 
 
 Provider order for general hospital search: Google Places (New) → Nominatim → Overpass. Results carry `source`, `fetchedAt`, and a disclaimer. Exact named healthcare searches are resolved first at 0 m. Emergency hospital lookup is Google-only.
 
+**Use my location** asks the browser for GPS coordinates. If the browser blocks location, the page falls back to the saved profile city, labels the results with a warning, and keeps the manual location field available. If no city is saved, it asks for a manual location.
+
 ### Emergency Intelligence
 
 Consent-gated helper profile, one-click SOS, automatic location collection, 24-hour helper link, Google Maps-only hospital lookup, verified ambulance directory, Twilio SMS, and honest notification status.
