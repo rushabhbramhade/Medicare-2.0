@@ -161,6 +161,7 @@ export default function HospitalsPage() {
   const [status, setStatus] = useState<Status>('idle');
   const [data, setData] = useState<SearchResponse | null>(null);
   const [error, setError] = useState('');
+  const [lastQuery, setLastQuery] = useState('');
   const [geoError, setGeoError] = useState('');
   const [locating, setLocating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -168,6 +169,7 @@ export default function HospitalsPage() {
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
 
   async function runSearch(query: string) {
+    setLastQuery(query);
     setStatus('loading');
     setError('');
     try {
@@ -309,7 +311,7 @@ export default function HospitalsPage() {
           <Alert variant="error" title="Hospital search failed">
             {error}
           </Alert>
-          <Button variant="secondary" onClick={() => void runSearch(`location=Mumbai&radius=${radius}&limit=20`)}>
+          <Button variant="secondary" onClick={() => void runSearch(lastQuery)} disabled={!lastQuery}>
             Retry search
           </Button>
         </div>

@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -46,8 +47,8 @@ export class EmergencyProfileDto {
   @MaxLength(80)
   relationship?: string;
 
-  @IsOptional()
   @Transform(({ value }) => normalizePhone(value))
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
   @Matches(PHONE, { message: 'Enter a valid patient phone number or leave it blank.' })
   patientPhone?: string;
 

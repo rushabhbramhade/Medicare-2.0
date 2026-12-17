@@ -118,7 +118,12 @@ export class HospitalsService {
       return { lat: dto.lat, lng: dto.lng, label: dto.location };
     }
     if (dto.location && dto.location.trim()) {
-      return this.osm.geocode(dto.location.trim());
+      const location = dto.location.trim();
+      const center = await this.osm.geocode(location);
+      if (!center) {
+        throw new BadRequestException(`We could not find a location for "${location}". Try a city, area or PIN code.`);
+      }
+      return center;
     }
     throw new BadRequestException('Provide a location or latitude/longitude.');
   }

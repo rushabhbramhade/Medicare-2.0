@@ -249,15 +249,37 @@ export class TwilioSmsProvider {
     } catch (error) {
       const classified = classifyTwilioError(error);
       this.logger.warn(`Twilio SMS send failed: ${classified.code}`);
+      await this.releaseBudget(event.id);
       return {
         ...base,
         status: classified.temporary ? 'FAILED_TEMPORARY' : 'FAILED_PERMANENT',
         errorCode: classified.code,
         segments,
-        dailyCount: reservation.count,
+        dailyCount: Math.max(0, reservation.count - 1),
         safeDescription: classified.message,
       };
     }
+  }
+
+  async releaseBudget(eventId: string): Promise<void> {
+    const today = new Date().toISOString().slice(0, 10);
+    await this.store.update<SmsBudgetRecord>(
+      BUDGET_KEY,
+      { date: today, count: 0, eventIds: [], entries: [] },
+      (current) => {
+        const record =
+          !current || current.date !== today
+            ? { date: today, count: 0, eventIds: [], entries: [] }
+            : current;
+        if (!record.eventIds.includes(eventId)) return record;
+        return {
+          ...record,
+          count: Math.max(0, record.count - 1),
+          eventIds: record.eventIds.filter((id) => id !== eventId),
+          entries: record.entries.filter((entry) => entry.eventId !== eventId),
+        };
+      },
+    );
   }
 
   validateSignature(signature: string | undefined, payload: Record<string, unknown>): boolean {

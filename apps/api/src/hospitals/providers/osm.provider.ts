@@ -29,7 +29,7 @@ export class OsmProvider {
     return this.config.get<string>('GOOGLE_MAPS_LANGUAGE') || 'en';
   }
 
-  async geocode(location: string): Promise<GeoPoint> {
+  async geocode(location: string): Promise<GeoPoint | null> {
     const key = `geocode:${location.toLowerCase()}`;
     const cached = this.read<GeoPoint>(key);
     if (cached) return cached;
@@ -42,7 +42,7 @@ export class OsmProvider {
     });
     const results = await this.fetchJson<any[]>(`${NOMINATIM}/search?${params}`, 12000);
     if (!Array.isArray(results) || results.length === 0) {
-      throw new ProviderUnavailable(`Could not find a location for "${location}".`);
+      return null;
     }
     const first = results[0];
     const point: GeoPoint = {

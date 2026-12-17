@@ -338,9 +338,6 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
     if (event.status === 'CANCELLED' || event.status === 'CLOSED') {
       throw new BadRequestException('This emergency event is no longer active.');
     }
-    if (event.smsProviderMessageId || event.smsAcceptedAt) {
-      throw new BadRequestException('Twilio already accepted this SOS alert. A duplicate SMS is not allowed.');
-    }
     const retryable = [
       'DRY_RUN',
       'NOT_CONFIGURED',
@@ -355,8 +352,13 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
     if (!retryable) {
       throw new BadRequestException('The SMS is still being processed or cannot be retried in its current state.');
     }
+    await this.twilio.releaseBudget(event.id);
     event.smsStatus = 'QUEUED';
     event.smsStatusMessage = 'Emergency SMS queued for a manual retry.';
+    event.smsProviderMessageId = null;
+    event.smsProviderBatchId = null;
+    event.smsAcceptedAt = null;
+    event.smsDeliveredAt = null;
     event.updatedAt = new Date().toISOString();
     await this.persistEvent(event);
     await this.enqueue(SMS_KEY as OutboxJobType, event.id, new Date().toISOString(), true);
@@ -461,6 +463,9 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
   async issueShareToken(user: AuthenticatedUser, eventId: string) {
     const event = await this.findEvent(eventId);
     if (event.userId !== user.id) throw new NotFoundException('Emergency event not found.');
+    if (event.status === 'CANCELLED' || event.status === 'CLOSED') {
+      throw new BadRequestException('This emergency event is no longer active.');
+    }
     const token = await this.issueShareTokenForEvent(event);
     await this.persistEvent(event);
     await this.audit.record(user.id, 'SHARE_TOKEN_CREATED', 'emergency_event', event.id, {
@@ -581,6 +586,9 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
       message,
     });
     const event = await this.findEvent(record.eventId);
+    if (mapped === 'UNDELIVERED' || mapped === 'FAILED_PERMANENT') {
+      await this.twilio.releaseBudget(event.id);
+    }
     await this.updateEventSms(event, mapped, message, {
       acceptedAt: mapped === 'PROVIDER_ACCEPTED' || mapped === 'SENT' || mapped === 'DELIVERED' ? now : null,
     });

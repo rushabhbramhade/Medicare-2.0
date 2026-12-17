@@ -429,8 +429,9 @@ export class DoctorService implements OnModuleInit {
       }
       const conflict = current.some(
         (item) =>
-          item.availabilityId === slot.id &&
-          (item.status === 'pending' || item.status === 'confirmed'),
+          item.doctorId === doctor.id &&
+          (item.status === 'pending' || item.status === 'confirmed') &&
+          intervalsOverlap(slot.startAt, slot.endAt, item.startAt, item.endAt),
       );
       if (conflict) {
         throw new ConflictException('This appointment slot is no longer available. Please choose another time.');
@@ -940,10 +941,8 @@ export class DoctorService implements OnModuleInit {
 
   private async availabilitySlots(doctor: DoctorRecord): Promise<AvailabilitySlot[]> {
     const appointments = await this.store.read<Appointment[]>(APPOINTMENTS_KEY, []);
-    const booked = new Set(
-      appointments
-        .filter((item) => item.status === 'pending' || item.status === 'confirmed')
-        .map((item) => item.availabilityId),
+    const booked = appointments.filter(
+      (item) => item.status === 'pending' || item.status === 'confirmed',
     );
     const extra = (await this.store.read<AvailabilitySlot[]>(EXTRA_SLOTS_KEY, [])).filter(
       (slot) => slot.doctorId === doctor.id,
@@ -956,7 +955,14 @@ export class DoctorService implements OnModuleInit {
     );
     const generated = rules.length ? this.generateRuleSlots(doctor, rules, exceptions) : [];
     return [...generated, ...extra]
-      .filter((slot) => !booked.has(slot.id))
+      .filter(
+        (slot) =>
+          !booked.some(
+            (appointment) =>
+              appointment.doctorId === doctor.id &&
+              intervalsOverlap(slot.startAt, slot.endAt, appointment.startAt, appointment.endAt),
+          ),
+      )
       .filter((slot) => new Date(slot.startAt).getTime() > Date.now())
       .sort((a, b) => a.startAt.localeCompare(b.startAt))
       .map((slot) => ({
@@ -1375,6 +1381,15 @@ export class DoctorService implements OnModuleInit {
     });
     return { status };
   }
+}
+
+function intervalsOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  const aStartMs = Date.parse(aStart);
+  const aEndMs = Date.parse(aEnd);
+  const bStartMs = Date.parse(bStart);
+  const bEndMs = Date.parse(bEnd);
+  if ([aStartMs, aEndMs, bStartMs, bEndMs].some(Number.isNaN)) return aStart === bStart;
+  return aStartMs < bEndMs && bStartMs < aEndMs;
 }
 
 function toMinutes(value: string): number {

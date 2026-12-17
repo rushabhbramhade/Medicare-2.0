@@ -133,3 +133,27 @@ test('daily test cap blocks the fourth real send attempt', async () => {
   assert.equal(result.errorCode, 'DAILY_CAP');
   assert.equal(client.calls.length, 0);
 });
+
+test('a failed Twilio send releases the daily reservation for a manual retry', async () => {
+  const store = new FakeStore();
+  const provider = new TwilioSmsProvider(config(), store);
+  provider.client = {
+    messages: {
+      create: async () => {
+        throw new Error('network unavailable');
+      },
+    },
+    outgoingCallerIds: { list: async () => [{ phoneNumber: VERIFIED }] },
+  };
+
+  const failed = await provider.sendEmergencySms(event('evt-retry'), LINK);
+  assert.equal(failed.accepted, false);
+  assert.equal(store.budget.count, 0);
+  assert.deepEqual(store.budget.eventIds, []);
+
+  provider.client = fakeClient();
+  const retried = await provider.sendEmergencySms(event('evt-retry'), LINK);
+  assert.equal(retried.accepted, true);
+  assert.equal(retried.status, 'PROVIDER_ACCEPTED');
+  assert.equal(store.budget.count, 1);
+});
