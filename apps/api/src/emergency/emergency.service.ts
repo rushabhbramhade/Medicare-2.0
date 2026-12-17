@@ -111,7 +111,7 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
   }
 
   private get shareTokenTtlMinutes(): number {
-    return this.numberConfig('EMERGENCY_SHARE_TOKEN_TTL_MINUTES', 240, 15, 1440);
+    return this.numberConfig('EMERGENCY_SHARE_TOKEN_TTL_MINUTES', 1440, 15, 10080);
   }
 
   private get googlePhoneFieldsEnabled(): boolean {
@@ -487,7 +487,10 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('This emergency link is invalid or has expired.');
     }
     if (!event.shareTokenExpiresAt || new Date(event.shareTokenExpiresAt).getTime() < Date.now()) {
-      throw new NotFoundException('This emergency link is invalid or has expired.');
+      if (!this.isLiveEvent(event) || !event.shareTokenSeed) {
+        throw new NotFoundException('This emergency link is invalid or has expired.');
+      }
+      await this.renewShareToken(event);
     }
     if (audit) {
       await this.audit.record(null, 'EVENT_OPENED', 'emergency_event', event.id, {
@@ -1180,8 +1183,28 @@ export class EmergencyService implements OnModuleInit, OnModuleDestroy {
 
   private async helperUrlFor(event: EmergencyEvent): Promise<string | null> {
     if (!event.shareTokenSeed || event.shareTokenRevokedAt) return null;
+    if (this.isLiveEvent(event)) {
+      await this.renewShareToken(event);
+    } else if (!event.shareTokenExpiresAt || new Date(event.shareTokenExpiresAt).getTime() < Date.now()) {
+      return null;
+    }
     const raw = await this.deriveShareToken(event.id, event.shareTokenSeed);
     return `${this.emergencyLinkBaseUrl}/e/${raw}`;
+  }
+
+  private isLiveEvent(event: EmergencyEvent): boolean {
+    return ['CREATED', 'LOCATION_PENDING', 'ACTIVE'].includes(event.status);
+  }
+
+  private async renewShareToken(event: EmergencyEvent): Promise<void> {
+    if (!event.shareTokenSeed || event.shareTokenRevokedAt || !this.isLiveEvent(event)) return;
+    const expiresAt = event.shareTokenExpiresAt ? new Date(event.shareTokenExpiresAt).getTime() : 0;
+    if (expiresAt > Date.now() + 60 * 60_000) return;
+    event.shareTokenExpiresAt = new Date(Date.now() + this.shareTokenTtlMinutes * 60_000).toISOString();
+    await this.persistEvent(event);
+    await this.audit.record(null, 'SHARE_TOKEN_RENEWED', 'emergency_event', event.id, {
+      expiresAt: event.shareTokenExpiresAt,
+    });
   }
 
   private async issueShareTokenForEvent(event: EmergencyEvent): Promise<{ raw: string }> {

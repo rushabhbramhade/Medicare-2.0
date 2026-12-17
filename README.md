@@ -273,7 +273,7 @@ Emergency SOS is the most safety-critical flow in the app, so every step is expl
 ### Secure helper link
 
 - The token is **HMAC-derived** from the event id and a stored seed. Only the SHA-256 hash and an expiry are stored, never the token.
-- Default lifetime: `EMERGENCY_SHARE_TOKEN_TTL_MINUTES=240` (four hours).
+- Default lifetime: `EMERGENCY_SHARE_TOKEN_TTL_MINUTES=1440` (24 hours). While the event is still active, an expired link renews on access instead of returning "Link unavailable". Cancelling or closing the event revokes the link.
 - The SMS link is `/e/<token>`, which redirects to the public helper page `/emergency/helper/<token>`.
 - The helper page is outside the authenticated `(app)` layout and returns limited fields only. It polls the event every five seconds **without** writing duplicate `EVENT_OPENED` audits, so location, hospital, and SMS status update without a reload.
 - Set `EMERGENCY_TOKEN_SECRET` in production. If it is blank, the API generates a secret and stores it in `DATA_DIR`, so tokens do not survive a redeploy.
@@ -432,7 +432,7 @@ EMERGENCY_FEATURE_ENABLED=true
 EMERGENCY_DEFAULT_HOSPITAL_RADIUS_METERS=5000
 EMERGENCY_MAX_HOSPITAL_RESULTS=5
 EMERGENCY_ENRICHMENT_DEADLINE_MS=8000
-EMERGENCY_SHARE_TOKEN_TTL_MINUTES=240
+EMERGENCY_SHARE_TOKEN_TTL_MINUTES=1440
 EMERGENCY_REVOKE_SHARE_ON_CANCEL=true
 EMERGENCY_LINK_BASE_URL=http://localhost:12000
 EMERGENCY_TOKEN_SECRET=

@@ -227,7 +227,7 @@ Twilio trial accounts can send only to verified destination numbers. A Twilio er
 - No automatic retry after a failed send. The UI offers a manual Retry SMS action.
 - Raw phone numbers are not written to logs. The UI shows a masked number.
 - The helper link is HMAC-derived. Only the hash is stored in the event record.
-- The helper link is time-limited and shows limited event fields.
+- The helper link has a 24-hour lifetime by default. While the event is active, an expired link renews on access instead of showing "Link unavailable"; cancelling or closing the event revokes it. It shows limited event fields only.
 - Provider acceptance is not delivery. The UI never claims that the helper received or read the message.
 - Medicare AI is a communication aid, not a dispatch service.
 
@@ -540,7 +540,7 @@ The AI service is an internal FastAPI app. Its health route reports whether a Ge
 - Cross-user reads and deletes return `404`.
 - Vault and analysis buckets are private. Public object requests return HTTP `400`.
 - Raw phone numbers are not written to logs. The UI shows a masked number.
-- Emergency helper tokens are HMAC-derived; only the hash and expiry are stored.
+- Emergency helper tokens are HMAC-derived; only the hash and expiry are stored. Active events renew an expired link on access; closed or cancelled events do not.
 - The helper page is public but limited to the event fields needed by the helper.
 - Server-only secrets must never appear in web source, the production bundle, or `.env.example`.
 - `.env` files are git-ignored; only `.env.example` templates are tracked.
