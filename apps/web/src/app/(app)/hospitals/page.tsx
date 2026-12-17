@@ -35,7 +35,7 @@ import {
   isValidWebsite,
   type HospitalStatusTone,
 } from '@/lib/hospital';
-import type { HospitalResult, SearchResponse } from '@/lib/types';
+import type { HospitalResult, Profile, SearchResponse } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 const HospitalMap = dynamic(() => import('@/components/hospital-map').then((mod) => mod.HospitalMap), {
@@ -161,6 +161,7 @@ export default function HospitalsPage() {
   const [status, setStatus] = useState<Status>('idle');
   const [data, setData] = useState<SearchResponse | null>(null);
   const [error, setError] = useState('');
+  const [lastQuery, setLastQuery] = useState('');
   const [geoError, setGeoError] = useState('');
   const [locating, setLocating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -168,6 +169,7 @@ export default function HospitalsPage() {
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
 
   async function runSearch(query: string) {
+    setLastQuery(query);
     setStatus('loading');
     setError('');
     try {
@@ -192,9 +194,26 @@ export default function HospitalsPage() {
     void runSearch(`location=${encodeURIComponent(location.trim())}&radius=${radius}&limit=20`);
   }
 
+  async function useSavedCity(reason: string) {
+    try {
+      const profile = await apiFetch<Profile>('/profile');
+      const city = profile.city.trim();
+      if (!city) {
+        setGeoError(`${reason} Enter a location manually.`);
+        return;
+      }
+      setGeoError(
+        `${reason} Showing hospitals near your saved city, ${city}. Allow location access in your browser for precise results.`,
+      );
+      await runSearch(`location=${encodeURIComponent(city)}&radius=${radius}&limit=20`);
+    } catch {
+      setGeoError(`${reason} Enter a location manually.`);
+    }
+  }
+
   function useMyLocation() {
     if (!navigator.geolocation) {
-      setGeoError('Location is not available in this browser. Enter a location manually.');
+      void useSavedCity('Location is not available in this browser.');
       return;
     }
     setLocating(true);
@@ -208,10 +227,10 @@ export default function HospitalsPage() {
       },
       (geo) => {
         setLocating(false);
-        setGeoError(
+        void useSavedCity(
           geo.code === geo.PERMISSION_DENIED
-            ? 'Location permission denied. You can enter a location manually.'
-            : 'Could not get your current location. Enter a location manually.',
+            ? 'Location permission was denied.'
+            : 'Could not get your current location.',
         );
       },
       { enableHighAccuracy: true, timeout: 10000 },
@@ -292,7 +311,7 @@ export default function HospitalsPage() {
           <Alert variant="error" title="Hospital search failed">
             {error}
           </Alert>
-          <Button variant="secondary" onClick={() => void runSearch(`location=Mumbai&radius=${radius}&limit=20`)}>
+          <Button variant="secondary" onClick={() => void runSearch(lastQuery)} disabled={!lastQuery}>
             Retry search
           </Button>
         </div>

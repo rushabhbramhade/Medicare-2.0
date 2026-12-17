@@ -190,13 +190,15 @@ export class VaultService {
       throw new ServiceUnavailableException('The document could not be deleted. Please try again.');
     }
 
-    void this.deleteAnalysesFromStorage(user, documentId);
-    void this.supabase.admin
+    await this.deleteAnalysesFromStorage(user, documentId);
+    const { error: rowError } = await this.supabase.admin
       .from('medical_documents')
       .delete()
       .eq('id', documentId)
-      .eq('owner_id', user.id)
-      .then(() => undefined);
+      .eq('owner_id', user.id);
+    if (rowError) {
+      this.logger.warn(`Vault metadata delete failed for ${user.id}: ${rowError.message}`);
+    }
 
     return { deleted: true, id: documentId };
   }

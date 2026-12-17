@@ -54,6 +54,8 @@ Nearby hospital search, radius, Leaflet map, list/map selection, details panel, 
 
 Provider order for general hospital search: Google Places (New) → Nominatim → Overpass. Results carry `source`, `fetchedAt`, and a disclaimer. Exact named healthcare searches are resolved first at 0 m. Emergency hospital lookup is Google-only.
 
+**Use my location** asks the browser for GPS coordinates. If the browser blocks location, the page falls back to the saved profile city, labels the results with a warning, and keeps the manual location field available. If no city is saved, it asks for a manual location.
+
 ### Emergency Intelligence
 
 Consent-gated helper profile, one-click SOS, automatic location collection, 24-hour helper link, Google Maps-only hospital lookup, verified ambulance directory, Twilio SMS, and honest notification status.
@@ -154,7 +156,7 @@ Firebase and browser Web Push are no longer used for emergency notifications. Tw
 6. Only after enrichment finishes or times out does the outbox enqueue exactly one SMS job.
 7. One SMS is sent to the saved helper phone through Twilio. The message follows the fixed structure below and contains the real secure link.
 8. Twilio status callbacks update the event from queued to sent, delivered, undelivered, or failed.
-9. If the SMS fails, the patient can press **Retry SMS** once per manual action. There are no automatic SMS retries.
+9. If the SMS fails or is reported undelivered, the patient can press **Retry SMS**. The failed send releases its daily reservation so the manual retry can reserve a new one. There are no automatic SMS retries, and a retry is blocked while Twilio has already accepted the current message.
 10. The UI always keeps Call 112 and Call helper available.
 
 ### SMS structure
@@ -203,8 +205,8 @@ EMERGENCY_TOKEN_SECRET=
 - `TWILIO_ENABLED=false` is the development default. Twilio is not called and the event reports `NOT_CONFIGURED`.
 - `TWILIO_DRY_RUN=true` is the second safety gate. When Twilio is enabled but dry-run is on, the event reports `DRY_RUN` and no request is made.
 - `TWILIO_TEST_MODE=true` requires the helper number to be in `TWILIO_TEST_ALLOWED_RECIPIENTS` and verified in Twilio before a real send.
-- The daily cap is enforced with an atomic JSON-store reservation before the Twilio request.
-- `TWILIO_MAX_SMS_PER_SOS=1` and the event reservation prevent a duplicate send for the same SOS.
+- The daily cap is enforced with an atomic JSON-store reservation before the Twilio request. A failed Twilio hand-off or an undelivered/failed status callback releases that reservation so a manual retry is not blocked by its own failed attempt.
+- `TWILIO_MAX_SMS_PER_SOS=1` and the event reservation prevent a duplicate send for the same SOS while a message is pending or accepted.
 - `TWILIO_MAX_SEGMENTS_PER_MESSAGE=3` keeps the message short enough for Indian carriers.
 - `EMERGENCY_TOKEN_SECRET` is optional. If blank, the API generates a secret and stores it in `DATA_DIR`. Set a stable value in production so tokens survive redeploys.
 - `TWILIO_STATUS_CALLBACK_URL` must be the public URL of the API webhook. Twilio signature validation uses this exact URL.
@@ -221,7 +223,7 @@ Twilio trial accounts can send only to verified destination numbers. A Twilio er
 
 ### Safety and privacy
 
-- Only one SMS is sent per SOS event. SOS Again creates a new event and a new link.
+- One automatic SMS is attempted per SOS event. SOS Again creates a new event and a new link. A failed or undelivered message can be retried manually; the old provider message is never reused.
 - No automatic retry after a failed send. The UI offers a manual Retry SMS action.
 - Raw phone numbers are not written to logs. The UI shows a masked number.
 - The helper link is HMAC-derived. Only the hash is stored in the event record.
@@ -267,7 +269,7 @@ Identity always comes from the verified token, never from a request body. Cross-
 
 | Method | Path | Query | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/v1/hospitals/search` | `location?`, `lat?`, `lng?`, `radius?` (metres, 200–20000), `limit?` (1–30) | Provider order: Google Places → Nominatim → Overpass |
+| GET | `/api/v1/hospitals/search` | `location?`, `lat?`, `lng?`, `radius?` (metres, 200–20000), `limit?` (1–30) | Provider order: Google Places → Nominatim → Overpass; an unmatched place name returns `400`, not a provider error |
 | GET | `/api/v1/hospitals/:placeId` | `lat?`, `lng?` | Details plus optional distance |
 
 Results include `source`, `fetchedAt`, `disclaimer`, and normalised hospital fields. Hours and emergency capacity are not guaranteed.
@@ -384,7 +386,7 @@ Send `{ reactivate: true }` with a fresh `Idempotency-Key` to close the recent e
 | POST/DELETE | `/api/v1/doctor-intelligence/doctor-provider/me/exceptions` | `{ clinicId, date, type, startTime?, endTime?, reason? }` | Closed or custom-hours exceptions |
 | GET | `/api/v1/doctor-intelligence/doctor/appointments` | — | Doctor console; admins see all appointments |
 | GET | `/api/v1/appointments/me` | — | Patient's own requests |
-| POST | `/api/v1/appointments` | `{ doctorId, clinicId, availabilityId, consultationType, patientNote? }` + `Idempotency-Key` header | Creates a pending request; a slot can have only one active request; replay with the same key returns the same booking |
+| POST | `/api/v1/appointments` | `{ doctorId, clinicId, availabilityId, consultationType, patientNote? }` + `Idempotency-Key` header | Creates a pending request; a doctor cannot be double-booked at overlapping times across in-person and video slots; replay with the same key returns the same booking |
 | GET | `/api/v1/appointments/:id` | — | Patient, assigned doctor, or admin |
 | PATCH | `/api/v1/appointments/:id/decision` | `{ decision: "confirmed" \| "declined", reason? }` | Doctor or admin only |
 | PATCH | `/api/v1/appointments/:id/cancel` | `{ reason? }` | Patient, assigned doctor, or admin |

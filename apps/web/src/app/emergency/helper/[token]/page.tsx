@@ -49,7 +49,7 @@ export default function EmergencyHelperPage() {
   }, [token, loadEvent]);
 
   useEffect(() => {
-    if (!token || !event || event.status !== 'ACTIVE') return;
+    if (!token || !event || !['ACTIVE', 'LOCATION_PENDING', 'CREATED'].includes(event.status)) return;
     const refresh = () => {
       void loadEvent(false).catch(() => undefined);
     };
@@ -63,6 +63,8 @@ export default function EmergencyHelperPage() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [token, event?.status, loadEvent]);
+
+  const eventLive = !!event && ['ACTIVE', 'LOCATION_PENDING', 'CREATED'].includes(event.status);
 
   return (
     <div className="min-h-screen bg-page px-4 py-8 sm:px-6">
@@ -87,9 +89,9 @@ export default function EmergencyHelperPage() {
           </Card>
         ) : event ? (
           <>
-            <Card className={`p-5 ${event.status === 'ACTIVE' ? 'border-error/30' : 'border-border'}`}>
+            <Card className={`p-5 ${eventLive ? 'border-error/30' : 'border-border'}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${event.status === 'ACTIVE' ? 'bg-error-bg text-error' : 'bg-page text-muted'}`}>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${eventLive ? 'bg-error-bg text-error' : 'bg-page text-muted'}`}>
                   {event.status}
                 </span>
                 <span className="text-xs text-muted">Event {event.publicId}</span>
@@ -97,7 +99,7 @@ export default function EmergencyHelperPage() {
               </div>
               <h1 className="mt-3 text-2xl font-bold text-navy">{event.patientName} needs help</h1>
               <p className="mt-2 text-sm leading-relaxed text-body">
-                {event.status === 'ACTIVE'
+                {eventLive
                   ? 'This is a shared emergency alert. Call the patient, use the map link, and contact emergency services if needed.'
                   : 'This emergency event is no longer active. Confirm directly with the patient.'}
               </p>
@@ -151,20 +153,20 @@ export default function EmergencyHelperPage() {
                     <>
                       <p className="mt-1 text-sm font-semibold text-navy">{event.nearestHospitalName}</p>
                       <p className="mt-1 text-xs text-muted">{event.nearestHospitalAddress || 'Address not returned'}</p>
-                      {event.nearestHospitalPhone ? (
-                        <div className="mt-2 flex flex-wrap gap-3">
+                      <div className="mt-2 flex flex-wrap gap-3">
+                        {event.nearestHospitalPhone ? (
                           <a href={`tel:${event.nearestHospitalPhone}`} className="inline-flex items-center gap-1 text-sm font-semibold text-teal">
                             <Phone className="h-3.5 w-3.5" /> Call hospital
                           </a>
-                          {event.nearestHospitalMapsUrl ? (
-                            <a href={event.nearestHospitalMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-teal">
-                              <MapPin className="h-3.5 w-3.5" /> Hospital map <ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted">Hospital phone not returned. Confirm locally.</p>
-                      )}
+                        ) : (
+                          <p className="text-xs text-muted">Hospital phone not returned. Confirm locally.</p>
+                        )}
+                        {event.nearestHospitalMapsUrl ? (
+                          <a href={event.nearestHospitalMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-teal">
+                            <MapPin className="h-3.5 w-3.5" /> Hospital map <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : null}
+                      </div>
                     </>
                   ) : (
                     <p className="mt-1 text-xs text-muted">
