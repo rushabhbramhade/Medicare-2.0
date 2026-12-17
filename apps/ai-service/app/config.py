@@ -49,13 +49,7 @@ class Settings(BaseSettings):
     @property
     def vision_model_candidates(self) -> list[str]:
         seen: dict[str, None] = {}
-        for model in (
-            self.vision_model,
-            self.gemini_chat_model,
-            self.gemini_light_model,
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
-        ):
+        for model in (self.vision_model, self.gemini_chat_model, self.gemini_light_model):
             if model and model not in seen:
                 seen[model] = None
         return list(seen)
@@ -64,12 +58,7 @@ class Settings(BaseSettings):
     def model_candidates(self) -> list[str]:
         """Ordered fallback chain. Duplicates removed while preserving order."""
         seen: dict[str, None] = {}
-        for model in (
-            self.gemini_chat_model,
-            self.gemini_light_model,
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
-        ):
+        for model in (self.gemini_chat_model, self.gemini_light_model):
             if model and model not in seen:
                 seen[model] = None
         return list(seen)

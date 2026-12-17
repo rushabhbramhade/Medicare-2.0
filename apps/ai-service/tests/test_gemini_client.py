@@ -40,6 +40,16 @@ def test_build_contents_bounds_history_and_maps_roles():
     assert contents[-1] == {"role": "user", "parts": [{"text": "now"}]}
 
 
+def test_model_candidates_only_use_configured_models():
+    settings = Settings(
+        gemini_chat_model="gemini-flash-lite-latest",
+        gemini_light_model="gemini-flash-latest",
+    )
+
+    assert settings.model_candidates == ["gemini-flash-lite-latest", "gemini-flash-latest"]
+    assert settings.vision_model_candidates == ["gemini-flash-lite-latest", "gemini-flash-latest"]
+
+
 def test_generate_without_key_is_not_configured():
     client = GeminiClient(Settings(gemini_api_key="", ai_api_key=""))
 

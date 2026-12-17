@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -16,7 +17,6 @@ import {
   Stethoscope,
   Video,
 } from 'lucide-react';
-import { HospitalMap } from '@/components/hospital-map';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,13 @@ import type {
   DoctorSummary,
   HospitalResult,
 } from '@/lib/types';
+
+const HospitalMap = dynamic(() => import('@/components/hospital-map').then((mod) => mod.HospitalMap), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full items-center justify-center text-sm text-muted">Loading map…</div>
+  ),
+});
 
 function verification(doctor: DoctorSummary): { label: string; className: string } {
   if (doctor.verificationStatus === 'verified') {
