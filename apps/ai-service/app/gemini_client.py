@@ -114,9 +114,9 @@ class GeminiClient:
                 {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
             ],
         }
-        return await self._generate(body)
+        return await self._generate(body, attempts=1)
 
-    async def _generate(self, body: dict) -> tuple[str, str]:
+    async def _generate(self, body: dict, *, attempts: int = 2) -> tuple[str, str]:
         if not self._api_key:
             raise GeminiError(
                 "The AI service is not configured with a Gemini API key.",
@@ -127,7 +127,7 @@ class GeminiClient:
         last_error: GeminiError | None = None
         async with httpx.AsyncClient(timeout=self._settings.request_timeout_seconds) as client:
             for model in self._settings.model_candidates:
-                for attempt in range(2):
+                for attempt in range(attempts):
                     try:
                         text = await self._call(client, model, body)
                         if text:

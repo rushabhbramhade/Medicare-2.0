@@ -556,20 +556,11 @@ def _build_result(
     )
 
 
-async def analyze_document(
+async def _analyze_text(
     extraction: ExtractionResult,
-    filename: str,
-    mime_type: str,
-    language: str,
+    is_image: bool,
     settings: Settings,
-    data: bytes | None = None,
 ) -> VaultAnalysisResult:
-    is_image = (mime_type or "").lower().startswith("image/")
-
-    if is_image and data:
-        if _looks_like_imaging(filename, extraction.text) or not extraction.text.strip():
-            return await _analyze_image(extraction, data, mime_type, settings)
-
     if not extraction.text.strip():
         message = XRAY_LIMITATION if is_image else "No readable text was found in this document."
         return _unavailable(extraction, settings, message, status="unavailable")
@@ -598,3 +589,24 @@ async def analyze_document(
         settings,
         provider_error,
     )
+
+
+async def analyze_document(
+    extraction: ExtractionResult,
+    filename: str,
+    mime_type: str,
+    language: str,
+    settings: Settings,
+    data: bytes | None = None,
+) -> VaultAnalysisResult:
+    is_image = (mime_type or "").lower().startswith("image/")
+
+    if is_image and data:
+        if _looks_like_imaging(filename, extraction.text) or not extraction.text.strip():
+            result = await _analyze_image(extraction, data, mime_type, settings)
+            if result.status == "completed" or not extraction.text.strip():
+                return result
+            logger.info("vision analysis unavailable; falling back to extracted text")
+            return await _analyze_text(extraction, True, settings)
+
+    return await _analyze_text(extraction, is_image, settings)

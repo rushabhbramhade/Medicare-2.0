@@ -240,7 +240,7 @@ export class VaultService {
     form.append('analysis_mode', dto.analysisMode ?? 'text');
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 120_000);
+    const timer = setTimeout(() => controller.abort(), 150_000);
     try {
       const res = await fetch(`${baseUrl}/vault/analyze`, {
         method: 'POST',

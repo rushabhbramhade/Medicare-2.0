@@ -126,6 +126,34 @@ def test_image_analysis_uses_vision_and_reports_limits(monkeypatch):
     assert any("not a diagnosis" in item.lower() for item in result.safetyContext)
 
 
+def test_image_analysis_uses_ocr_text_when_vision_is_unavailable(monkeypatch):
+    from app.gemini_client import GeminiError
+
+    async def fail_image(*args, **kwargs):
+        raise GeminiError("vision provider unavailable")
+
+    async def empty(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr("app.gemini_client.GeminiClient.analyze_image", fail_image)
+    monkeypatch.setattr("app.openrouter_client.OpenRouterClient.decide", empty)
+    settings = Settings(
+        openrouter_api_key="test-key",
+        openrouter_model="test/model",
+        gemini_api_key="test-gemini-key",
+    )
+    extraction = ExtractionResult(text=LAB_TEXT, method="image_ocr", characters=len(LAB_TEXT))
+
+    result = asyncio.run(
+        analyze_document(extraction, "chest_xray.png", "image/png", "en", settings, b"fake-image")
+    )
+
+    assert result.provider == "openrouter"
+    assert result.status in {"completed", "partial"}
+    assert result.findings
+    assert result.extractionNotes.charactersExtracted == len(LAB_TEXT)
+
+
 def test_image_analysis_falls_back_to_partial_not_unavailable(monkeypatch):
     from app.gemini_client import GeminiError
 

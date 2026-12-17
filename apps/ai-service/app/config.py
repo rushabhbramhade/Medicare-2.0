@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     gemini_light_model: str = "gemini-flash-latest"
     ai_service_port: int = 8000
     internal_service_token: str = ""
-    request_timeout_seconds: float = 45.0
+    request_timeout_seconds: float = 25.0
     max_message_length: int = 4000
     max_history_messages: int = 12
 
